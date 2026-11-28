@@ -13,6 +13,13 @@ npm run dev
 
 Then open the URL Vite prints (usually http://localhost:5173).
 
+To get one self-contained HTML5 file that runs by double-clicking it, no
+server needed:
+
+```bash
+npm run build:single   # writes dist/crossfire-yard.html
+```
+
 ## Arena 01: Crossfire Yard
 
 The first map. 120 m by 80 m, point-symmetric so both teams get identical

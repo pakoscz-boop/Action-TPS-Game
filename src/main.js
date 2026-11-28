@@ -38,7 +38,7 @@ const hud = {
 };
 document.getElementById('map-name').textContent = arena.name;
 document.getElementById('overlay-title').textContent = arena.name;
-document.getElementById('overlay').addEventListener('click', () => renderer.domElement.requestPointerLock());
+document.getElementById('overlay').addEventListener('click', () => explorer.start());
 
 const explorer = new Explorer(camera, renderer.domElement, arena, () => {
   document.body.classList.toggle('locked', explorer.locked);

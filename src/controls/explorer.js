@@ -46,14 +46,21 @@ export class Explorer {
     this.ray.firstHitOnly = true;
     camera.rotation.order = 'YXZ';
 
-    dom.addEventListener('click', () => dom.requestPointerLock());
+    // Mouse look uses pointer lock. Where the browser refuses it (some
+    // embedded frames, touchpads), fall back to holding a mouse button to look.
+    this.dragLook = false;
+    this.dragging = false;
+    dom.addEventListener('click', () => this.start());
     document.addEventListener('pointerlockchange', () => {
-      this.locked = document.pointerLockElement === dom;
-      if (this.locked && this.mode === 'overview') this.setMode('fly');
-      this.onChange();
+      if (document.pointerLockElement === dom) this.setActive(true);
+      else if (!this.dragLook) this.setActive(false);
     });
+    document.addEventListener('pointerlockerror', () => this.startDragLook());
+    dom.addEventListener('mousedown', () => (this.dragging = true));
+    addEventListener('mouseup', () => (this.dragging = false));
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.mode === 'overview') return;
+      if (this.dragLook && !this.dragging) return;
       this.yaw -= e.movementX * EXPLORER_CONFIG.lookSensitivity;
       this.pitch -= e.movementY * EXPLORER_CONFIG.lookSensitivity;
       this.pitch = THREE.MathUtils.clamp(this.pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
@@ -63,7 +70,41 @@ export class Explorer {
     addEventListener('blur', () => this.keys.clear());
   }
 
+  start() {
+    if (this.locked) return;
+    try {
+      const req = this.dom.requestPointerLock();
+      if (req && req.catch) req.catch(() => this.startDragLook());
+    } catch {
+      this.startDragLook();
+    }
+  }
+
+  startDragLook() {
+    this.dragLook = true;
+    this.setActive(true);
+  }
+
+  setActive(active) {
+    this.locked = active;
+    if (active && this.mode === 'overview') {
+      // First click: start above the Blue spawn deck, looking down the map.
+      this.setMode('fly');
+      this.position.set(-58, 12, 0);
+      this.yaw = -Math.PI / 2;
+      this.pitch = -0.2;
+    }
+    if (!active) this.keys.clear();
+    this.onChange();
+  }
+
   onKey(e, down) {
+    if (down && e.code === 'Escape' && this.dragLook) {
+      this.dragLook = false;
+      this.setActive(false);
+      return;
+    }
+    if (down && ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) e.preventDefault();
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (!down || e.repeat) return;
