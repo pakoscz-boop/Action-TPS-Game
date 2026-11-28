@@ -50,12 +50,16 @@ export function sprintPose(phase, sprint) {
   // Arms: locked straight back and a little out, trailing behind the body,
   // with a small flutter from the footfalls.
   const back = -(0.82 + 0.1 * sprint) + 0.05 * s2;
-  p['armL.shoulder'] = [back + 0.04 * s, 0.25, -0.22];
-  p['armR.shoulder'] = [back - 0.04 * s, -0.25, 0.22];
-  p['armL.elbow'][0] = 0.1;
-  p['armR.elbow'][0] = 0.1;
-  p['armL.wrist'][0] = -0.35; // palms flick up behind
-  p['armR.wrist'][0] = -0.35;
+  // The flutter trails the footfalls, hands trail the arms, and the two arms
+  // are not quite mirror images.
+  const sa = Math.sin(phase - 0.5);
+  const sh = Math.sin(2 * phase - 1.2);
+  p['armL.shoulder'] = [back + 0.05 * sa, 0.25 + 0.04 * sa, -0.22 - 0.03 * sh];
+  p['armR.shoulder'] = [back + 0.03 - 0.05 * sa, -0.22 + 0.04 * sa, 0.2 + 0.03 * sh];
+  p['armL.elbow'][0] = 0.1 + 0.06 * Math.max(0, sh);
+  p['armR.elbow'][0] = 0.14 + 0.06 * Math.max(0, -sh);
+  p['armL.wrist'] = [-0.35 + 0.1 * sh, 0.05 * sa, 0]; // palms flick up behind
+  p['armR.wrist'] = [-0.32 - 0.1 * sh, 0.05 * sa, 0];
 
   // Torso pitched hard forward from the hips, head raised to look ahead.
   p.hips[0] = -0.12 - 0.06 * sprint;
@@ -64,7 +68,7 @@ export function sprintPose(phase, sprint) {
   p.hips[1] = -s * 0.14; // hips rotate with the stride, shoulders stay square
   p.hips[2] = c * 0.04;
   p.chest[1] = s * 0.08;
-  p.neck[0] = 0.5 + 0.14 * sprint;
+  p.neck[0] = 0.5 + 0.14 * sprint - 0.04 * Math.cos(2 * phase - 0.5); // head steadies against the bounce
   p.head[0] = 0.18;
   // Low, driving stance; highest mid-flight between steps.
   p.height = -0.09 + 0.05 * Math.abs(s);
@@ -301,56 +305,86 @@ export function idlePose(t) {
   });
 }
 
-// Natural walk: heel-to-toe legs, relaxed arms swinging opposite the legs,
-// hips and shoulders counter-rotating, pelvis dropping on the swing side,
-// body highest as the legs pass each other.
+// Gait shaping. Pure sine waves look mechanical, so cycles here use:
+// - overlapping action: arms trail the legs, elbows trail the shoulders,
+//   hands trail the elbows (each a little later in the cycle);
+// - asymmetric curves: legs whip forward faster than they push back;
+// - motion on several axes: arms cross the body as they swing forward and
+//   the forearms twist, the spine sways and side-bends, the pelvis rolls;
+// - slight left/right differences, as no one moves perfectly symmetrically.
+const ARM_LAG = 0.28; // radians of cycle the arms trail the legs
+const ELBOW_LAG = 0.55;
+const HAND_LAG = 0.85;
+const RIGHT_ARM = 0.93; // the right arm swings a little less than the left
+
+// Leg swing with a quicker forward swing than the backward push.
+const legCurve = (phase) => Math.sin(phase + 0.22 * Math.sin(phase));
+
+// Natural walk: heel-to-toe legs, relaxed arms swinging opposite the legs and
+// crossing slightly in front, hips and shoulders counter-rotating, pelvis
+// dropping on the swing side, body highest as the legs pass each other.
 export function walkPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
+  const ls = legCurve(phase);
+  const sa = Math.sin(phase - ARM_LAG);
+  const se = Math.sin(phase - ELBOW_LAG);
+  const sh = Math.sin(phase - HAND_LAG);
+  const fwdL = Math.max(0, -sa); // left arm in front
+  const fwdR = Math.max(0, sa);
   return P({
-    hips: [0, -0.08 * s, 0.05 * c],
-    spine: [-0.05, 0, -0.025 * c],
-    chest: [0, 0.12 * s, 0],
-    neck: [0.05, -0.04 * s, 0],
-    'legL.hip': 0.45 * s,
-    'legR.hip': -0.45 * s,
-    'legL.knee': -(0.08 + 0.75 * Math.max(0, c) ** 1.5),
-    'legR.knee': -(0.08 + 0.75 * Math.max(0, -c) ** 1.5),
-    'legL.ankle': 0.18 * Math.max(0, c) - 0.25 * Math.max(0, -s) * Math.max(0, -c),
-    'legR.ankle': 0.18 * Math.max(0, -c) - 0.25 * Math.max(0, s) * Math.max(0, c),
-    'armL.shoulder': [-0.4 * s, 0.1, -0.1],
-    'armR.shoulder': [0.4 * s, -0.1, 0.1],
-    'armL.elbow': 0.22 + 0.25 * Math.max(0, -s),
-    'armR.elbow': 0.22 + 0.25 * Math.max(0, s),
-    'armL.wrist': [0, 0.2, 0],
-    'armR.wrist': [0, -0.2, 0],
-    height: -0.015 + 0.025 * (1 - Math.abs(s)),
+    hips: [0.015 * Math.cos(2 * phase), -0.085 * s, 0.05 * c],
+    spine: [-0.05 + 0.012 * Math.cos(2 * phase), 0.02 * s, -0.03 * Math.cos(phase - 0.3)],
+    chest: [0.01 * Math.cos(2 * phase - 0.4), 0.13 * Math.sin(phase - 0.12), 0.015 * c],
+    neck: [0.05 - 0.012 * Math.cos(2 * phase), -0.06 * s, -0.02 * c],
+    head: [0.01 * Math.cos(2 * phase - 0.6), -0.03 * s, 0.01 * c],
+    'legL.hip': [0.45 * ls, 0.04 * s, -0.02 - 0.02 * c],
+    'legR.hip': [-0.45 * ls, 0.04 * s, 0.02 - 0.02 * c],
+    'legL.knee': -(0.08 + 0.78 * Math.max(0, Math.cos(phase - 0.15)) ** 1.6),
+    'legR.knee': -(0.08 + 0.78 * Math.max(0, -Math.cos(phase - 0.15)) ** 1.6),
+    'legL.ankle': 0.2 * Math.max(0, c) - 0.28 * Math.max(0, -s) * Math.max(0, -c),
+    'legR.ankle': 0.2 * Math.max(0, -c) - 0.28 * Math.max(0, s) * Math.max(0, c),
+    'armL.shoulder': [-0.42 * sa, 0.1 + 0.18 * fwdL, -0.11 + 0.07 * fwdL],
+    'armR.shoulder': [0.42 * RIGHT_ARM * sa, -0.1 - 0.18 * fwdR, 0.11 - 0.07 * fwdR],
+    'armL.elbow': 0.2 + 0.32 * Math.max(0, -se),
+    'armR.elbow': 0.2 + 0.32 * RIGHT_ARM * Math.max(0, se),
+    'armL.wrist': [-0.08 + 0.12 * sh, 0.25, 0.05],
+    'armR.wrist': [-0.08 - 0.12 * sh, -0.25, -0.05],
+    height: -0.015 + 0.028 * (1 - Math.abs(s)) ** 1.3,
   });
 }
 
-// Athletic jog: bent arms pumping opposite the legs, slight forward lean,
-// shoulders twisting against the hips, body highest mid-stride.
+// Athletic jog: bent arms pumping opposite the legs and across the chest,
+// slight forward lean, shoulders twisting against the hips, body highest
+// mid-stride with a small dip on each footfall.
 export function jogPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
+  const ls = legCurve(phase);
+  const sa = Math.sin(phase - ARM_LAG * 0.8);
+  const se = Math.sin(phase - ELBOW_LAG * 0.8);
+  const sh = Math.sin(phase - HAND_LAG * 0.8);
+  const fwdL = Math.max(0, -sa);
+  const fwdR = Math.max(0, sa);
   return P({
-    hips: [-0.04, -0.11 * s, 0.045 * c],
-    spine: [-0.17, 0, -0.02 * c],
-    chest: [0, 0.2 * s, 0],
-    neck: [0.17, -0.09 * s, 0],
-    'legL.hip': 0.1 + 0.78 * s,
-    'legR.hip': 0.1 - 0.78 * s,
-    'legL.knee': -(0.25 + 1.4 * Math.max(0, c)),
-    'legR.knee': -(0.25 + 1.4 * Math.max(0, -c)),
-    'legL.ankle': -0.38 * Math.max(0, -s) + 0.18 * Math.max(0, c),
-    'legR.ankle': -0.38 * Math.max(0, s) + 0.18 * Math.max(0, -c),
-    'armL.shoulder': [-0.72 * s, 0.15, -0.14],
-    'armR.shoulder': [0.72 * s, -0.15, 0.14],
-    'armL.elbow': 1.35 + 0.25 * -s,
-    'armR.elbow': 1.35 + 0.25 * s,
-    'armL.wrist': [-0.15, 0.25, 0],
-    'armR.wrist': [-0.15, -0.25, 0],
-    height: -0.035 + 0.05 * Math.abs(s),
+    hips: [-0.04 + 0.025 * Math.cos(2 * phase), -0.12 * s, 0.05 * c],
+    spine: [-0.17 + 0.02 * Math.cos(2 * phase - 0.3), 0.03 * s, -0.035 * Math.cos(phase - 0.35)],
+    chest: [0, 0.21 * Math.sin(phase - 0.1), 0.02 * c],
+    neck: [0.17 - 0.02 * Math.cos(2 * phase - 0.3), -0.1 * s, -0.02 * c],
+    head: [0.015 * Math.cos(2 * phase - 0.7), -0.04 * s, 0.015 * c],
+    'legL.hip': [0.1 + 0.8 * ls, 0.05 * s, -0.03],
+    'legR.hip': [0.1 - 0.8 * ls, 0.05 * s, 0.03],
+    'legL.knee': -(0.25 + 1.45 * Math.max(0, Math.cos(phase - 0.2)) ** 1.3),
+    'legR.knee': -(0.25 + 1.45 * Math.max(0, -Math.cos(phase - 0.2)) ** 1.3),
+    'legL.ankle': -0.4 * Math.max(0, -s) + 0.2 * Math.max(0, c),
+    'legR.ankle': -0.4 * Math.max(0, s) + 0.2 * Math.max(0, -c),
+    'armL.shoulder': [-0.74 * sa, 0.12 + 0.2 * fwdL, -0.15 + 0.12 * fwdL],
+    'armR.shoulder': [0.74 * RIGHT_ARM * sa, -0.12 - 0.2 * fwdR, 0.15 - 0.12 * fwdR],
+    'armL.elbow': 1.3 + 0.3 * -se,
+    'armR.elbow': 1.3 + 0.3 * RIGHT_ARM * se,
+    'armL.wrist': [-0.12 + 0.15 * sh, 0.3, 0.05],
+    'armR.wrist': [-0.12 - 0.15 * sh, -0.3, -0.05],
+    height: -0.035 + 0.05 * Math.abs(s) ** 0.8,
   });
 }
 

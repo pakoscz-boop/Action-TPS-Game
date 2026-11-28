@@ -96,7 +96,17 @@ velocity, grounded state and movement events, never the other way round:
   absorb, three-point hero landing), and parkour clips: a one-handed speed
   vault that alternates sides, and a pull-up mantle with the knee driving
   onto the ledge.
-- Every joint eases toward its target, so transitions never snap.
+- Organic, not robotic: arms trail the legs, elbows trail the shoulders and
+  hands trail the elbows (overlapping action); arms cross the body and
+  forearms twist as they swing; legs swing forward faster than they push back;
+  the left and right sides differ slightly; the neck cancels torso sway so the
+  head stays level; and a faint drift keeps the body from ever being
+  perfectly still.
+- Follow-through: springs make the arms drag on a start, swing on after a
+  stop, trail through turns and flare out on a landing, then settle with a
+  small overshoot.
+- Every joint eases toward its target at its own rate (legs snappy, arms and
+  head looser), so transitions never snap.
 - Secondary motion in `src/player/effects.js`: a cloth-simulated scarf, hair
   that sways with movement, blinking, and dust puffs on landings, vaults and
   hard footfalls.

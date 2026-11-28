@@ -27,7 +27,15 @@ export const CHARACTER_CONFIG = {
   jogStride: 2.3,
   sprintStride: 3.3,
   turnSpeed: 16, // how fast the body turns to face the aim (1/s)
-  jointSmoothing: 24, // how fast joints ease toward the target pose (1/s)
+  // How fast each body part eases toward its target pose (1/s). Legs and hips
+  // are snappy so feet stay planted; arms, hands and the head are looser, so
+  // they drag a little behind the body like real limbs do.
+  jointSmoothing: { default: 24, legs: 36, hips: 32, spine: 26, arms: 22, forearms: 18, head: 20 },
+  // Inertia springs: arms and head follow through when the body speeds up,
+  // stops, turns or lands, then settle with a small overshoot.
+  inertia: { frequency: 10, damping: 0.42, fromAccel: 0.02, fromTurn: 0.04, max: 0.35, landingKick: 0.13 },
+  noise: 0.018, // tiny always-on drift so the body is never perfectly still
+  headStabilize: 0.55, // share of torso sway the neck cancels to keep the eyes level
   blendSpeed: 12, // how fast poses blend between states (1/s)
   leanFromAccel: 0.018, // forward/back lean per m/s² of acceleration
   bankFromTurn: 0.035, // sideways bank per rad/s of turning at full speed
@@ -58,6 +66,28 @@ function gaitWeights(speed) {
   return { walk: 0, jog: 1 - t, sprint: t };
 }
 
+// Which smoothing rate each joint uses.
+function smoothingGroup(name) {
+  if (name.startsWith('leg')) return 'legs';
+  if (name === 'hips') return 'hips';
+  if (name === 'spine' || name === 'chest') return 'spine';
+  if (name.endsWith('shoulder')) return 'arms';
+  if (name.startsWith('arm')) return 'forearms';
+  if (name === 'neck' || name === 'head') return 'head';
+  return 'default';
+}
+
+// Slow, layered sines: reads as random drift but never jitters.
+function drift(t, seed) {
+  return Math.sin(t * 0.73 + seed) * 0.5 + Math.sin(t * 1.31 + seed * 2.1) * 0.3 + Math.sin(t * 2.17 + seed * 3.7) * 0.2;
+}
+
+// Damped spring step (semi-implicit Euler). s = { x, v }.
+function springStep(s, target, omega, zeta, dt) {
+  s.v += (omega * omega * (target - s.x) - 2 * zeta * omega * s.v) * dt;
+  s.x += s.v * dt;
+}
+
 function strideFor(w) {
   return w.walk * C.walkStride + w.jog * C.jogStride + w.sprint * C.sprintStride;
 }
@@ -79,6 +109,7 @@ export function createCharacter(team = 'blue') {
   effects.add(scarf.group, dust.group);
 
   const smoothed = emptyPose(); // what is actually shown
+  const smoothingRate = Object.fromEntries(JOINTS.map((n) => [n, C.jointSmoothing[smoothingGroup(n)]]));
   const st = {
     time: 0,
     facing: 0,
@@ -107,6 +138,9 @@ export function createCharacter(team = 'blue') {
     hairVel: new THREE.Vector2(),
     blinkIn: 3,
     blinkLeft: 0,
+    inF: { x: 0, v: 0 }, // forward/back follow-through
+    inR: { x: 0, v: 0 }, // sideways follow-through (strafing, turning)
+    inU: { x: 0, v: 0 }, // vertical follow-through (landings, take-offs)
   };
 
   return {
@@ -170,6 +204,7 @@ export function createCharacter(team = 'blue') {
       }
       if (st.wasGrounded && !grounded && !st.clip) {
         st.lunge = THREE.MathUtils.clamp((speed - 2) / 6, 0, 1);
+        st.inU.v -= 0.6; // arms dip as the body springs up
         if (velocity.y > C.flipLaunchSpeed) {
           st.flip = 0;
           st.flipDuration = C.flipDuration;
@@ -192,6 +227,7 @@ export function createCharacter(team = 'blue') {
           };
         }
         st.flip = -1;
+        st.inU.v += Math.min(impact, 20) * C.inertia.landingKick;
         dust.emit(position, hard ? 14 : 7, hard ? 3.2 : 1.6, hard ? 0.9 : 0.5);
       }
       st.wasGrounded = grounded;
@@ -247,6 +283,56 @@ export function createCharacter(team = 'blue') {
       pose['armL.shoulder'][2] -= 0.15 * strafe;
       pose['armR.shoulder'][2] += 0.15 * strafe;
 
+      // Keep the head steady: the neck cancels part of the torso's side-to-side
+      // roll and twist from the gait, so the eyes stay level.
+      const hs = C.headStabilize * groundW * st.moveW;
+      pose.neck[2] -= (pose.hips[2] + pose.spine[2] + pose.chest[2]) * hs;
+      // (The leg-yaw offsets above already sum to zero, so this only removes gait twist.)
+      pose.neck[1] -= (pose.hips[1] + pose.spine[1] + pose.chest[1] + pose.neck[1]) * hs * 0.5;
+
+      // Follow-through. Springs chase the body's acceleration and overshoot a
+      // little, so arms swing on after a stop, drag on a start, trail through
+      // turns, and flare out on impact.
+      const I = C.inertia;
+      const inSteps = Math.min(8, Math.ceil(dt / (1 / 120)));
+      const fTarget = THREE.MathUtils.clamp(st.accF * I.fromAccel, -I.max, I.max) * groundW;
+      const rTarget = THREE.MathUtils.clamp(st.accR * I.fromAccel - st.yawRate * I.fromTurn * speedFactor, -I.max, I.max) * groundW;
+      for (let i = 0; i < inSteps; i++) {
+        const h = dt / inSteps;
+        springStep(st.inF, fTarget, I.frequency, I.damping, h);
+        springStep(st.inR, rTarget, I.frequency, I.damping, h);
+        springStep(st.inU, 0, I.frequency * 0.9, I.damping * 0.8, h);
+      }
+      const If = st.inF.x;
+      const Ir = st.inR.x;
+      const Iu = THREE.MathUtils.clamp(st.inU.x, -0.4, 0.5);
+      pose['armL.shoulder'][0] -= If * 1.4;
+      pose['armR.shoulder'][0] -= If * 1.3;
+      pose['armL.elbow'][0] += Math.max(0, -If) * 0.8; // forearms swing up on a stop
+      pose['armR.elbow'][0] += Math.max(0, -If) * 0.8;
+      pose.neck[0] += If * 0.5;
+      pose.head[0] += If * 0.25;
+      pose['armL.shoulder'][2] -= Ir * 0.8 + Iu * 0.6;
+      pose['armR.shoulder'][2] -= Ir * 0.8 - Iu * 0.6;
+      pose['armL.elbow'][0] += Iu * 0.5;
+      pose['armR.elbow'][0] += Iu * 0.5;
+      pose.neck[2] += Ir * 0.25;
+      pose.neck[0] -= Iu * 0.45;
+      pose.spine[0] -= Iu * 0.25;
+
+      // Subtle drift so the body is never mathematically still or symmetric.
+      const n = C.noise * (1 - 0.5 * st.moveW) * (0.4 + 0.6 * groundW);
+      const tt = st.time;
+      pose.neck[0] += drift(tt, 1.3) * n;
+      pose.neck[1] += drift(tt * 0.8, 4.1) * n * 1.6;
+      pose.head[2] += drift(tt * 0.9, 7.7) * n * 0.8;
+      pose.spine[2] += drift(tt * 0.6, 2.9) * n * 0.6;
+      pose.chest[1] += drift(tt * 0.7, 5.3) * n * 0.8;
+      pose['armL.shoulder'][0] += drift(tt * 1.1, 9.2) * n;
+      pose['armR.shoulder'][0] += drift(tt * 1.05, 3.4) * n;
+      pose['armL.elbow'][0] += drift(tt * 1.2, 6.6) * n * 1.5;
+      pose['armR.elbow'][0] += drift(tt * 1.15, 8.8) * n * 1.5;
+
       // Landing.
       if (st.land) {
         const L = st.land;
@@ -281,14 +367,16 @@ export function createCharacter(team = 'blue') {
       pose.head[0] += st.pitch * 0.45;
 
       // Ease every joint toward the target so transitions never snap.
-      const k = 1 - Math.exp(-C.jointSmoothing * dt);
+      // During a parkour clip everything tracks tightly so hands land on cover.
+      const clipTight = st.clip ? 1.6 : 1;
       for (const name of JOINTS) {
+        const k = 1 - Math.exp(-smoothingRate[name] * clipTight * dt);
         const s = smoothed[name];
         const t = pose[name];
         for (let i = 0; i < 3; i++) s[i] += (t[i] - s[i]) * k;
         nodes[name].rotation.set(s[0], s[1], s[2]);
       }
-      smoothed.height += (pose.height - smoothed.height) * k;
+      smoothed.height += (pose.height - smoothed.height) * (1 - Math.exp(-C.jointSmoothing.hips * dt));
       J.hips.position.y = hipsBaseY + smoothed.height;
 
       // Flips rotate the whole body around the hips.
