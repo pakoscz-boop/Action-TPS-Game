@@ -62,6 +62,21 @@ Rough top view (not to scale):
 - Pillars: 10 m columns in pairs near the center for wall-jump climbs.
 - Jump pads in the side lanes launch you up onto the catwalks.
 
+## Movement
+
+All player movement goes through one controller,
+`src/movement/movementController.js`, on a fixed 120 Hz timestep. Every
+tuning value is in `src/movement/movementConfig.js`.
+
+- Run, sprint, jump, momentum-preserving air steering.
+- **Wall climb:** jump at any wall while holding W to run up it. You get
+  about a second of climbing per wall, then you slide down slowly. Let go of
+  W to drop off.
+- **Mantle:** when the top of the wall comes within reach, you pop up and
+  over it automatically. Low walls and cover get vaulted the same way.
+- **Wall jump:** press Space while on or touching a wall to kick off it. A
+  new wall gives you a fresh climb, so you can chain wall to wall.
+
 ## Player and camera
 
 The player is a cel-shaded anime-style humanoid built from smooth rounded shapes
@@ -92,16 +107,16 @@ Camera values live in `CAMERA_CONFIG`.
 | Mouse | Look |
 | W A S D | Move |
 | Shift | Sprint / fast fly |
-| Space | Jump (fly up in free fly) |
+| Space | Jump, or wall jump while on a wall (fly up in free fly) |
+| W into a wall (in the air) | Climb the wall |
 | C | Fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
 | 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
 | Esc | Release mouse |
 
-The current walk and jump physics is a placeholder. The real movement
-controller (sprint, dashes, wall runs, wall jumps) comes next, following the
-movement plan.
+Dashes, double jump, slides and horizontal wall runs are next, following
+the movement plan.
 
 ## Code layout
 
@@ -111,7 +126,9 @@ src/
   map/arenaLayout.js    the map as plain data (boxes, ramps, pads, spawns)
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
-  controls/explorer.js  input, placeholder walk physics, overview and free fly
+  controls/explorer.js  input and modes (player, overview, free fly)
+  movement/movementController.js  all player physics: run, jump, climb, wall jump
+  movement/movementConfig.js      every movement tuning value
   player/animeModel.js  anime character model and joint hierarchy
   player/character.js   procedural animation (run, jump, land, flip)
   player/thirdPersonCamera.js  over-the-shoulder camera with wall collision

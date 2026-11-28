@@ -1,26 +1,16 @@
 import * as THREE from 'three';
+import { MovementController } from '../movement/movementController.js';
 
-// Player input and a basic walk mode, plus the overview orbit and noclip fly
-// camera for looking at the map. In walk mode the third-person camera
-// (src/player/thirdPersonCamera.js) places the camera; this class only owns
-// the player position, velocity and aim. The walk physics is a placeholder:
-// the real movement controller (Phase 1 of the movement plan) replaces it.
+// Player input and modes: the overview orbit, noclip free fly, and the
+// player ("walk" mode). In walk mode the movement controller
+// (src/movement/movementController.js) moves the player and the third-person
+// camera (src/player/thirdPersonCamera.js) places the camera; this class turns
+// keys and mouse into input and owns the aim.
 
 export const EXPLORER_CONFIG = {
   lookSensitivity: 0.0022,
   fly: { speed: 18, fastSpeed: 45 },
-  walk: {
-    speed: 8,
-    sprintSpeed: 13,
-    groundAccel: 14,
-    airAccel: 3,
-    gravity: 25,
-    jumpSpeed: 9,
-    eyeHeight: 1.6,
-    height: 1.8,
-    radius: 0.4,
-    stepHeight: 0.45,
-  },
+  walk: { eyeHeight: 1.6 }, // free-fly teleport height
   overview: { radius: 72, height: 46, speed: 0.05 },
   fixedStep: 1 / 120,
 };
@@ -36,9 +26,11 @@ export class Explorer {
     this.mode = 'overview';
     this.yaw = -Math.PI / 2;
     this.pitch = -0.25;
-    this.position = new THREE.Vector3(-58, 14, 0); // feet position in walk mode
-    this.velocity = new THREE.Vector3();
-    this.grounded = false;
+    this.movement = new MovementController(arena);
+    this.position = this.movement.position; // feet in walk mode, camera in free fly
+    this.position.set(-58, 14, 0);
+    this.velocity = this.movement.velocity;
+    this.jumpQueued = false;
     this.keys = new Set();
     this.locked = false;
     this.overviewAngle = 0.6;
@@ -106,6 +98,7 @@ export class Explorer {
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (!down || e.repeat) return;
+    if (e.code === 'Space') this.jumpQueued = true;
     if (e.code === 'KeyF') this.setMode(this.mode === 'walk' ? 'fly' : 'walk');
     if (e.code === 'KeyO') this.setMode('overview');
     if (e.code === 'Digit1') this.teleport(this.arena.spawns.blue[0]);
@@ -128,8 +121,7 @@ export class Explorer {
     } else if (this.mode === 'fly' && mode === 'walk') {
       this.onTeleport?.();
     }
-    this.velocity.set(0, 0, 0);
-    this.grounded = false;
+    this.movement.reset(this.position);
     this.mode = mode;
     this.onChange();
   }
@@ -140,8 +132,12 @@ export class Explorer {
     if (this.mode === 'fly') this.position.y += EXPLORER_CONFIG.walk.eyeHeight;
     this.yaw = spawn.yaw;
     this.pitch = -0.1;
+    this.movement.reset(this.position);
     this.onTeleport?.();
-    this.velocity.set(0, 0, 0);
+  }
+
+  get grounded() {
+    return this.movement.grounded;
   }
 
   wishDir() {
@@ -192,83 +188,14 @@ export class Explorer {
   }
 
   stepWalk(dt) {
-    const c = EXPLORER_CONFIG.walk;
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const wish = this.wishDir().multiplyScalar(sprint ? c.sprintSpeed : c.speed);
-    // On the ground, ease toward the wish velocity. In the air, keep momentum
-    // unless the player steers.
-    if (this.grounded || wish.lengthSq() > 0) {
-      const accel = this.grounded ? c.groundAccel : c.airAccel;
-      const t = 1 - Math.exp(-accel * dt);
-      this.velocity.x += (wish.x - this.velocity.x) * t;
-      this.velocity.z += (wish.z - this.velocity.z) * t;
-    }
-    this.velocity.y -= c.gravity * dt;
-    if (this.grounded && this.keys.has('Space')) {
-      this.velocity.y = c.jumpSpeed;
-      this.grounded = false;
-    }
-
-    const prevY = this.position.y;
-    this.position.x += this.velocity.x * dt;
-    this.position.z += this.velocity.z * dt;
-    this.resolveHorizontal();
-    this.position.y += this.velocity.y * dt;
-
-    // Ground probe: cast down from above the feet so ramps and steps work.
-    const wasGrounded = this.grounded;
-    const top = Math.max(prevY, this.position.y) + c.stepHeight;
-    const reach = top - this.position.y + (wasGrounded ? c.stepHeight : 0.02);
-    this.ray.set(new THREE.Vector3(this.position.x, top, this.position.z), new THREE.Vector3(0, -1, 0));
-    this.ray.far = reach;
-    const hit = this.ray.intersectObjects(this.arena.walkables, false)[0];
-    this.grounded = false;
-    if (hit && this.velocity.y <= 0) {
-      this.position.y = hit.point.y;
-      this.velocity.y = 0;
-      this.grounded = true;
-    }
-
-    for (const pad of this.arena.jumpPads) {
-      const dx = this.position.x - pad.position.x;
-      const dz = this.position.z - pad.position.z;
-      if (this.grounded && dx * dx + dz * dz < pad.radius * pad.radius && this.position.y < pad.position.y + 0.5) {
-        this.velocity.copy(pad.launch);
-        this.grounded = false;
-      }
-    }
-
+    this.movement.step(dt, {
+      wish: this.wishDir(),
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      jumpHeld: this.keys.has('Space'),
+      jumpPressed: this.jumpQueued,
+    });
+    this.jumpQueued = false;
     if (this.position.y < -30) this.teleport(this.arena.spawns.blue[0]);
-  }
-
-  // Push the player cylinder out of any box it overlaps in XZ.
-  resolveHorizontal() {
-    const c = EXPLORER_CONFIG.walk;
-    const p = this.position;
-    for (const { box } of this.arena.colliders) {
-      if (box.max.y <= p.y + c.stepHeight || box.min.y >= p.y + c.height) continue;
-      const cx = THREE.MathUtils.clamp(p.x, box.min.x, box.max.x);
-      const cz = THREE.MathUtils.clamp(p.z, box.min.z, box.max.z);
-      let dx = p.x - cx;
-      let dz = p.z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= c.radius * c.radius) continue;
-      if (d2 > 1e-8) {
-        const d = Math.sqrt(d2);
-        p.x += (dx / d) * (c.radius - d);
-        p.z += (dz / d) * (c.radius - d);
-      } else {
-        // Center is inside the box: exit along the shallowest axis.
-        const pen = [
-          [p.x - box.min.x + c.radius, -1, 0],
-          [box.max.x - p.x + c.radius, 1, 0],
-          [p.z - box.min.z + c.radius, 0, -1],
-          [box.max.z - p.z + c.radius, 0, 1],
-        ].sort((a, b) => a[0] - b[0])[0];
-        p.x += pen[1] * pen[0];
-        p.z += pen[2] * pen[0];
-      }
-    }
   }
 
   get status() {

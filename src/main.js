@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { arenaLayout } from './map/arenaLayout.js';
 import { buildArena } from './map/buildArena.js';
-import { Explorer, EXPLORER_CONFIG } from './controls/explorer.js';
+import { Explorer } from './controls/explorer.js';
+import { MOVEMENT_CONFIG } from './movement/movementConfig.js';
 import { createCharacter } from './player/character.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
 
@@ -80,9 +81,13 @@ renderer.setAnimationLoop((timestamp) => {
       velocity: explorer.velocity,
       grounded: explorer.grounded || explorer.mode === 'overview',
       yaw: explorer.yaw,
-      sprintSpeed: EXPLORER_CONFIG.walk.sprintSpeed,
+      sprintSpeed: MOVEMENT_CONFIG.ground.sprintSpeed,
+      climbing: explorer.movement.climbing,
+      wallNormal: explorer.movement.wallNormal,
+      events: explorer.movement.events,
     });
     character.aim(explorer.pitch);
+    explorer.movement.events.length = 0;
   }
   if (playing) {
     const speed = Math.hypot(explorer.velocity.x, explorer.velocity.z);
@@ -106,3 +111,4 @@ renderer.setAnimationLoop((timestamp) => {
 window.arena = arena;
 window.explorer = explorer;
 window.camera = camera;
+window.character = character;

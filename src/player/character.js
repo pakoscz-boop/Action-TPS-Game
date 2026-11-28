@@ -22,6 +22,8 @@ export const CHARACTER_CONFIG = {
   flipDuration: 0.75, // seconds, jump-pad flip
   sprintFlipSpeed: 11, // horizontal speed (m/s) at which a jump becomes a ninja flip
   sprintFlipDuration: 0.55, // seconds, fits inside a normal jump's airtime
+  wallJumpFlipDuration: 0.5, // seconds, back tuck when kicking off a wall
+  climbCycleLength: 1.3, // meters climbed per full hand-over-hand cycle
 };
 
 const JOINTS = [
@@ -191,6 +193,31 @@ function airPose(vy, lunge) {
   return out;
 }
 
+// Running up a wall hand over hand: arms reach overhead in turn, knees
+// drive up to plant the feet, head tilted up toward the top.
+function climbPose(phase) {
+  const p = emptyPose();
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+  p.spine[0] = -0.12;
+  p.neck[0] = 0.4;
+  p.head[0] = 0.15;
+  p['armL.shoulder'] = [2.45 + 0.45 * s, 0, -0.25];
+  p['armR.shoulder'] = [2.45 - 0.45 * s, 0, 0.25];
+  p['armL.elbow'][0] = 0.25 + 0.75 * Math.max(0, -s);
+  p['armR.elbow'][0] = 0.25 + 0.75 * Math.max(0, s);
+  p['armL.wrist'][0] = 0.3;
+  p['armR.wrist'][0] = 0.3;
+  p['legL.hip'][0] = 0.75 - 0.65 * s;
+  p['legR.hip'][0] = 0.75 + 0.65 * s;
+  p['legL.knee'][0] = -(0.5 + 1.0 * Math.max(0, -c));
+  p['legR.knee'][0] = -(0.5 + 1.0 * Math.max(0, c));
+  p['legL.ankle'][0] = 0.3;
+  p['legR.ankle'][0] = 0.3;
+  p.hips[2] = 0.06 * s;
+  return p;
+}
+
 // Hero landing: deep crouch on one knee, one hand on the ground, the other
 // arm swept back, head up.
 function landHardPose() {
@@ -266,20 +293,27 @@ export function createCharacter(team = 'blue') {
     lunge: 0,
     flip: -1,
     flipDuration: 1,
+    flipDir: 1, // 1 = front flip, -1 = back flip
+    climbW: 0,
+    climbPhase: 0,
+    mantle: 0,
     pitch: 0,
   };
 
   return {
     object: model.root,
 
-    update(dt, { position, velocity, grounded, yaw, sprintSpeed }) {
+    update(dt, { position, velocity, grounded, yaw, sprintSpeed, climbing = false, wallNormal = null, events = [] }) {
       const C = CHARACTER_CONFIG;
       const st = state;
       st.time += dt;
       model.root.position.copy(position);
 
       // Upper body faces the aim; smooth only the visual turn.
-      st.facing += wrapAngle(yaw - st.facing) * Math.min(1, C.turnSpeed * dt);
+      // While climbing, the body turns to face the wall instead.
+      st.climbW = approach(st.climbW, climbing ? 1 : 0, 16, dt);
+      const faceYaw = climbing && wallNormal ? Math.atan2(wallNormal.x, wallNormal.z) : yaw;
+      st.facing += wrapAngle(faceYaw - st.facing) * Math.min(1, C.turnSpeed * dt);
       model.root.rotation.y = st.facing;
 
       // Velocity relative to facing.
@@ -305,11 +339,26 @@ export function createCharacter(team = 'blue') {
         if (velocity.y > C.flipLaunchSpeed) {
           st.flip = 0;
           st.flipDuration = C.flipDuration;
+          st.flipDir = 1;
         } else if (velocity.y > 3 && speed >= C.sprintFlipSpeed) {
           st.flip = 0;
           st.flipDuration = C.sprintFlipDuration;
+          st.flipDir = 1;
         }
       }
+      for (const e of events) {
+        if (e === 'wallJump') {
+          st.flip = 0;
+          st.flipDuration = C.wallJumpFlipDuration;
+          st.flipDir = -1;
+          st.land = null;
+        } else if (e === 'mantle') {
+          st.mantle = 1;
+          st.flip = -1;
+        }
+      }
+      if (climbing) st.climbPhase += (Math.max(0, velocity.y) / C.climbCycleLength) * Math.PI * 2 * dt;
+      st.mantle = Math.max(0, st.mantle - 3 * dt);
       if (!st.wasGrounded && grounded) {
         const impact = -st.airVy;
         const hard = impact >= C.hardLandingSpeed;
@@ -344,6 +393,15 @@ export function createCharacter(team = 'blue') {
         const tuckW = Math.sin(Math.min(1, st.flip * 1.25) * Math.PI) ** 0.5;
         scalePose(air, 1 - tuckW);
         blendInto(air, tuckPose(), tuckW);
+      }
+      if (st.mantle > 0) {
+        const m = Math.sin(st.mantle * Math.PI) * 0.8; // quick knee tuck over the edge
+        scalePose(air, 1 - m);
+        blendInto(air, tuckPose(), m);
+      }
+      if (st.climbW > 0) {
+        scalePose(air, 1 - st.climbW);
+        blendInto(air, climbPose(st.climbPhase), st.climbW);
       }
       blendInto(pose, air, st.airW);
 
@@ -387,7 +445,7 @@ export function createCharacter(team = 'blue') {
         if (st.flip >= 1) st.flip = -1;
         else {
           const e = st.flip * st.flip * (3 - 2 * st.flip);
-          J.hips.rotation.x -= e * Math.PI * 2;
+          J.hips.rotation.x -= e * Math.PI * 2 * st.flipDir;
           J.hips.position.y += 0.15 * Math.sin(st.flip * Math.PI);
         }
       }
