@@ -1,0 +1,88 @@
+# Action TPS Game
+
+A browser-based third-person arena shooter built around fast, skill-based
+movement (wall runs, dashes, wall-jump chains). Built with
+[Three.js](https://threejs.org/) and [Vite](https://vitejs.dev/).
+
+## Running it
+
+```bash
+npm install
+npm run dev
+```
+
+Then open the URL Vite prints (usually http://localhost:5173).
+
+## Arena 01: Crossfire Yard
+
+The first map. 120 m by 80 m, point-symmetric so both teams get identical
+routes. Blue spawns on the west (-X), Red on the east (+X).
+
+Rough top view (not to scale):
+
+```
+ z=-40 +------------------- wall-run wall (full length) -------------------+
+       |          ============== catwalk, 7 m ==============               |
+       |  ramp/       (pad)                              (pad)    \ramp    |
+       |              ######## lane wall ####    #### lane wall ########   |
+       |                 ##### chain wall   P      P   chain wall #####    |
+  BLUE |  [deck 4m] ramp>   cover   [center 6m]   cover   <ramp [deck 4m]  | RED
+       |                 ##### chain wall   P      P   chain wall #####    |
+       |              ######## lane wall ####    #### lane wall ########   |
+       |  ramp\       (pad)                              (pad)    /ramp    |
+       |          ============== catwalk, 7 m ==============               |
+ z=+40 +------------------- wall-run wall (full length) -------------------+
+       x=-60                                                         x=+60
+   P = wall-jump pillar   (pad) = jump pad up to the catwalk
+```
+
+**Layers of height**
+
+| Height | What's there |
+| ------ | ------------ |
+| 0 m    | Middle lane and two side lanes, crates and low walls for cover |
+| 4 m    | Spawn decks, with a ramp down the middle and ramps up to the catwalks |
+| 6 m    | Center platform, reached by two 27° ramps, open underneath |
+| 7 m    | Catwalks along both side lanes, full length, partial cover on the inner edge |
+| 10 m   | Tops of the wall-jump pillars near the center |
+
+**Movement surfaces** (glowing cyan bands with chevrons)
+
+- Long side walls: 120 m of uninterrupted wall-run along both edges.
+- Lane walls: 20 m x 8 m walls separating the middle lane from the side lanes.
+- Chain corridors: a 7 m inner wall runs parallel to each lane wall, 6 m apart,
+  for wall-to-wall jump chains that exit into the middle lane.
+- Pillars: 10 m columns in pairs near the center for wall-jump climbs.
+- Jump pads in the side lanes launch you up onto the catwalks.
+
+## Map viewer controls
+
+| Key | Action |
+| --- | ------ |
+| Click | Capture mouse and start exploring |
+| Mouse | Look |
+| W A S D | Move |
+| Shift | Fast fly / sprint |
+| Space / C | Fly up / down, or jump when walking |
+| F | Toggle fly and walk |
+| O | Overview orbit |
+| 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
+| Esc | Release mouse |
+
+The viewer's walk mode only exists to judge scale. It is not the game's
+movement system, which comes next (see the movement plan).
+
+## Code layout
+
+```
+src/
+  main.js               renderer, lighting, loop, HUD
+  map/arenaLayout.js    the map as plain data (boxes, ramps, pads, spawns)
+  map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
+  map/textures.js       procedural textures (no image assets)
+  controls/explorer.js  map viewer camera (overview, fly, walk)
+```
+
+`buildArena()` returns `colliders` (axis-aligned boxes tagged with `kind` and
+`wallRun`), `walkables` (meshes for ground raycasts, including ramps),
+`wallRunSurfaces`, `jumpPads` and `spawns`, ready for the movement controller.

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arena Map Viewer</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="crosshair"></div>
+    <div id="hud">
+      <div class="title" id="map-name"></div>
+      <div><span class="label">Mode</span> <span id="hud-mode"></span></div>
+      <div><span class="label">Pos</span> <span id="hud-pos"></span></div>
+      <div><span class="label">Speed</span> <span id="hud-speed"></span></div>
+    </div>
+    <div id="overlay">
+      <div class="panel">
+        <h1 id="overlay-title"></h1>
+        <p class="sub">Map viewer. Click anywhere to explore.</p>
+        <table>
+          <tr><td>Mouse</td><td>Look</td></tr>
+          <tr><td>W A S D</td><td>Move</td></tr>
+          <tr><td>Shift</td><td>Fast fly / sprint</td></tr>
+          <tr><td>Space / C</td><td>Fly up / down, or jump when walking</td></tr>
+          <tr><td>F</td><td>Toggle fly and walk</td></tr>
+          <tr><td>O</td><td>Overview orbit</td></tr>
+          <tr><td>1 / 2 / 3</td><td>Blue spawn / Red spawn / Center</td></tr>
+          <tr><td>Esc</td><td>Release mouse</td></tr>
+        </table>
+        <p class="legend">
+          <span class="swatch wallrun"></span> Wall-run surface
+          <span class="swatch cover"></span> Cover
+          <span class="swatch blue"></span> Blue side
+          <span class="swatch red"></span> Red side
+        </p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
