@@ -62,22 +62,32 @@ Rough top view (not to scale):
 - Pillars: 10 m columns in pairs near the center for wall-jump climbs.
 - Jump pads in the side lanes launch you up onto the catwalks.
 
-## Map viewer controls
+## Player and camera
+
+The player is a light-armored runner built from primitives
+(`src/player/character.js`), seen from an over-the-shoulder third-person
+camera (`src/player/thirdPersonCamera.js`). The camera turns 1:1 with the
+mouse, pulls in when a wall gets behind it, and widens the FOV slightly at
+high speed. Camera values live in `CAMERA_CONFIG`.
+
+## Controls
 
 | Key | Action |
 | --- | ------ |
-| Click | Capture mouse and start exploring |
+| Click | Capture mouse and spawn on the Blue deck |
 | Mouse | Look |
 | W A S D | Move |
-| Shift | Fast fly / sprint |
-| Space / C | Fly up / down, or jump when walking |
-| F | Toggle fly and walk |
+| Shift | Sprint / fast fly |
+| Space | Jump (fly up in free fly) |
+| C | Fly down in free fly |
+| F | Switch between the player and free fly |
 | O | Overview orbit |
 | 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
 | Esc | Release mouse |
 
-The viewer's walk mode only exists to judge scale. It is not the game's
-movement system, which comes next (see the movement plan).
+The current walk and jump physics is a placeholder. The real movement
+controller (sprint, dashes, wall runs, wall jumps) comes next, following the
+movement plan.
 
 ## Code layout
 
@@ -87,7 +97,9 @@ src/
   map/arenaLayout.js    the map as plain data (boxes, ramps, pads, spawns)
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
-  controls/explorer.js  map viewer camera (overview, fly, walk)
+  controls/explorer.js  input, placeholder walk physics, overview and free fly
+  player/character.js   player model and its procedural animation
+  player/thirdPersonCamera.js  over-the-shoulder camera with wall collision
 ```
 
 `buildArena()` returns `colliders` (axis-aligned boxes tagged with `kind` and

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
-// Map viewer camera: overview orbit, noclip fly, and a basic walk mode for
-// judging scale. This is a level-design tool only. It is NOT the game's
-// movement controller, which will be built separately (Phase 1 of the
-// movement plan) on top of the collision data buildArena() exports.
+// Player input and a basic walk mode, plus the overview orbit and noclip fly
+// camera for looking at the map. In walk mode the third-person camera
+// (src/player/thirdPersonCamera.js) places the camera; this class only owns
+// the player position, velocity and aim. The walk physics is a placeholder:
+// the real movement controller (Phase 1 of the movement plan) replaces it.
 
 export const EXPLORER_CONFIG = {
   lookSensitivity: 0.0022,
@@ -88,11 +89,8 @@ export class Explorer {
   setActive(active) {
     this.locked = active;
     if (active && this.mode === 'overview') {
-      // First click: start above the Blue spawn deck, looking down the map.
-      this.setMode('fly');
-      this.position.set(-58, 12, 0);
-      this.yaw = -Math.PI / 2;
-      this.pitch = -0.2;
+      // First click: spawn the player on the Blue deck.
+      this.teleport(this.arena.spawns.blue[0]);
     }
     if (!active) this.keys.clear();
     this.onChange();
@@ -120,15 +118,15 @@ export class Explorer {
     if (this.mode === 'overview') {
       // Leave the orbit from where the camera currently is.
       this.position.copy(this.camera.position);
-      if (mode === 'walk') this.position.y -= EXPLORER_CONFIG.walk.eyeHeight;
       const dir = new THREE.Vector3();
       this.camera.getWorldDirection(dir);
       this.yaw = Math.atan2(-dir.x, -dir.z);
       this.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
-    } else if (this.mode === 'fly' && mode === 'walk') {
-      this.position.y -= EXPLORER_CONFIG.walk.eyeHeight;
     } else if (this.mode === 'walk' && mode === 'fly') {
-      this.position.y += EXPLORER_CONFIG.walk.eyeHeight;
+      // Detach the fly camera from wherever the third-person camera was.
+      this.position.copy(this.camera.position);
+    } else if (this.mode === 'fly' && mode === 'walk') {
+      this.onTeleport?.();
     }
     this.velocity.set(0, 0, 0);
     this.grounded = false;
@@ -141,7 +139,8 @@ export class Explorer {
     this.position.copy(spawn.position);
     if (this.mode === 'fly') this.position.y += EXPLORER_CONFIG.walk.eyeHeight;
     this.yaw = spawn.yaw;
-    this.pitch = 0;
+    this.pitch = -0.1;
+    this.onTeleport?.();
     this.velocity.set(0, 0, 0);
   }
 
@@ -166,8 +165,8 @@ export class Explorer {
       }
       this.accumulator -= step;
     }
-    const eye = this.mode === 'walk' ? EXPLORER_CONFIG.walk.eyeHeight : 0;
-    this.camera.position.set(this.position.x, this.position.y + eye, this.position.z);
+    if (this.mode === 'walk') return; // third-person camera takes over
+    this.camera.position.copy(this.position);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 

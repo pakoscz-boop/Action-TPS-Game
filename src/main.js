@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { arenaLayout } from './map/arenaLayout.js';
 import { buildArena } from './map/buildArena.js';
-import { Explorer } from './controls/explorer.js';
+import { Explorer, EXPLORER_CONFIG } from './controls/explorer.js';
+import { createCharacter } from './player/character.js';
+import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -44,6 +46,18 @@ const explorer = new Explorer(camera, renderer.domElement, arena, () => {
   document.body.classList.toggle('locked', explorer.locked);
 });
 
+const character = createCharacter('blue');
+scene.add(character.object);
+const tpsCamera = new ThirdPersonCamera(camera, arena.walkables);
+explorer.onTeleport = () => tpsCamera.snap();
+// Stand the character on the Blue spawn while the overview orbits.
+explorer.position.copy(arena.spawns.blue[0].position);
+explorer.yaw = arena.spawns.blue[0].yaw;
+camera.fov = CAMERA_CONFIG.baseFov;
+camera.updateProjectionMatrix();
+
+const MODE_LABELS = { overview: 'overview', fly: 'free fly', walk: 'third person' };
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -58,6 +72,23 @@ renderer.setAnimationLoop((timestamp) => {
   const dt = Math.min(timer.getDelta(), 0.1);
   const time = timer.getElapsed();
   explorer.update(dt, time);
+  const playing = explorer.mode === 'walk';
+  character.object.visible = explorer.mode !== 'fly';
+  if (explorer.mode !== 'fly') {
+    character.update(dt, {
+      position: explorer.position,
+      velocity: explorer.velocity,
+      grounded: explorer.grounded || explorer.mode === 'overview',
+      yaw: explorer.yaw,
+      sprintSpeed: EXPLORER_CONFIG.walk.sprintSpeed,
+    });
+    character.aim(explorer.pitch);
+  }
+  if (playing) {
+    const speed = Math.hypot(explorer.velocity.x, explorer.velocity.z);
+    const camDist = tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed });
+    character.object.visible = camDist > CAMERA_CONFIG.hideCharacterBelow;
+  }
   arena.update(time);
   renderer.render(scene, camera);
 
@@ -65,7 +96,7 @@ renderer.setAnimationLoop((timestamp) => {
   if (hudTimer <= 0) {
     hudTimer = 0.1;
     const s = explorer.status;
-    hud.mode.textContent = s.mode;
+    hud.mode.textContent = MODE_LABELS[s.mode] ?? s.mode;
     hud.pos.textContent = s.position;
     hud.speed.textContent = `${s.speed} m/s`;
   }
@@ -74,3 +105,4 @@ renderer.setAnimationLoop((timestamp) => {
 // Handy for debugging in the browser console.
 window.arena = arena;
 window.explorer = explorer;
+window.camera = camera;
