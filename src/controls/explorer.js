@@ -191,6 +191,7 @@ export class Explorer {
     this.movement.step(dt, {
       wish: this.wishDir(),
       sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      walk: this.keys.has('KeyC'),
       jumpHeld: this.keys.has('Space'),
       jumpPressed: this.jumpQueued,
     });

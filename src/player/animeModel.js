@@ -18,6 +18,7 @@ export const MODEL_PALETTE = {
   soles: '#1b1e27',
   gloves: '#1f222c',
   outline: '#121521',
+  scarf: '#f3f4f8',
 };
 
 // Three-step light ramp for the toon look.
@@ -48,7 +49,7 @@ function outlineMaterial(thickness) {
 
 // Anime face: big eyes with highlights, small brows and mouth, drawn on a
 // canvas and wrapped onto the front of the head.
-function faceTexture(eyeColor) {
+function faceTexture(eyeColor, closed = false) {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 128;
@@ -56,41 +57,61 @@ function faceTexture(eyeColor) {
   g.clearRect(0, 0, 256, 128);
   for (const side of [-1, 1]) {
     const x = 128 + side * 52;
-    // Eye white and iris.
-    g.fillStyle = '#ffffff';
+    if (closed) {
+      // Closed eye: a soft downward curve with a lash flick.
+      g.strokeStyle = '#121521';
+      g.lineWidth = 6;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(x - 22, 70);
+      g.quadraticCurveTo(x, 82, x + 22, 70);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(x + side * 22, 70);
+      g.lineTo(x + side * 30, 64);
+      g.stroke();
+    } else {
+      // Eye white and iris.
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.ellipse(x, 66, 22, 28, 0, 0, Math.PI * 2);
+      g.fill();
+      const iris = g.createLinearGradient(0, 40, 0, 94);
+      iris.addColorStop(0, '#0a1440');
+      iris.addColorStop(1, eyeColor);
+      g.fillStyle = iris;
+      g.beginPath();
+      g.ellipse(x + side * 2, 70, 17, 24, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#060912';
+      g.beginPath();
+      g.ellipse(x + side * 2, 72, 8, 12, 0, 0, Math.PI * 2);
+      g.fill();
+      // Highlights.
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.ellipse(x + side * 2 - 7, 58, 6, 8, 0, 0, Math.PI * 2);
+      g.fill();
+      g.beginPath();
+      g.arc(x + side * 2 + 7, 84, 3, 0, Math.PI * 2);
+      g.fill();
+      // Upper lash line.
+      g.strokeStyle = '#121521';
+      g.lineWidth = 7;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.ellipse(x, 66, 24, 30, 0, Math.PI * 1.08, Math.PI * 1.92);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(x + side * 22, 50);
+      g.lineTo(x + side * 32, 44);
+      g.stroke();
+    }
+    // Blush.
+    g.fillStyle = 'rgba(255, 120, 130, 0.35)';
     g.beginPath();
-    g.ellipse(x, 66, 22, 28, 0, 0, Math.PI * 2);
+    g.ellipse(x + side * 6, 104, 16, 6, 0, 0, Math.PI * 2);
     g.fill();
-    const iris = g.createLinearGradient(0, 40, 0, 94);
-    iris.addColorStop(0, '#0a1440');
-    iris.addColorStop(1, eyeColor);
-    g.fillStyle = iris;
-    g.beginPath();
-    g.ellipse(x + side * 2, 70, 17, 24, 0, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#060912';
-    g.beginPath();
-    g.ellipse(x + side * 2, 72, 8, 12, 0, 0, Math.PI * 2);
-    g.fill();
-    // Highlights.
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    g.ellipse(x + side * 2 - 7, 58, 6, 8, 0, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.arc(x + side * 2 + 7, 84, 3, 0, Math.PI * 2);
-    g.fill();
-    // Upper lash line.
-    g.strokeStyle = '#121521';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.ellipse(x, 66, 24, 30, 0, Math.PI * 1.08, Math.PI * 1.92);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(x + side * 22, 50);
-    g.lineTo(x + side * 32, 44);
-    g.stroke();
     // Brow.
     g.lineWidth = 5;
     g.beginPath();
@@ -124,6 +145,7 @@ export function createAnimeModel(teamColor) {
     soles: toon(MODEL_PALETTE.soles),
     gloves: toon(MODEL_PALETTE.gloves),
     glow: new THREE.MeshBasicMaterial({ color: '#22e3ff' }),
+    scarf: toon(MODEL_PALETTE.scarf),
   };
   const outlineThin = outlineMaterial(0.008);
   const outlineThick = outlineMaterial(0.012);
@@ -176,6 +198,11 @@ export function createAnimeModel(teamColor) {
   add(holster, capsule(0.035, 0.62).scale(1, 1, 1.2), mats.suit, 0, 0, 0);
   add(holster, capsule(0.009, 0.48), mats.glow, 0.03, 0, 0, { outline: false });
 
+  // Scarf wrapped around the neck; its tails are simulated in character.js
+  // and hang from this anchor at the back of the neck.
+  add(J.chest, new THREE.TorusGeometry(0.075, 0.034, 10, 28).rotateX(Math.PI / 2 - 0.15), mats.scarf, 0, 0.25, 0.005, { outline: 'thin' });
+  J.scarfAnchor = joint(J.chest, 0.02, 0.24, 0.07);
+
   // Neck and head (anime proportions: large head, small jaw).
   J.neck = joint(J.chest, 0, 0.22, 0);
   add(J.neck, new THREE.CylinderGeometry(0.042, 0.05, 0.1, 10), mats.skin, 0, 0.04, 0);
@@ -194,16 +221,20 @@ export function createAnimeModel(teamColor) {
     pos.setXYZ(i, v.x * 0.95, v.y, v.z * 0.98);
   }
   faceGeo.computeVertexNormals();
+  const faceTextures = { open: faceTexture(MODEL_PALETTE.eye), closed: faceTexture(MODEL_PALETTE.eye, true) };
   const face = new THREE.Mesh(
     faceGeo,
-    new THREE.MeshBasicMaterial({ map: faceTexture(MODEL_PALETTE.eye), transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ map: faceTextures.open, transparent: true, alphaTest: 0.05, side: THREE.DoubleSide }),
   );
   face.position.y = 0.11; // skull center
   face.raycast = () => {};
   J.head.add(face);
+  J.face = face;
+  J.faceTextures = faceTextures;
 
   // Spiky hair: a cap, a longer back piece, and spikes.
   const hairRoot = joint(J.head, 0, 0.11, 0);
+  J.hair = hairRoot;
   add(hairRoot, new THREE.SphereGeometry(headR * 1.09, 24, 14, 0, Math.PI * 2, 0, 1.25), mats.hair, 0, 0.01, 0.005, { outline: 'thick' });
   add(hairRoot, new THREE.SphereGeometry(headR * 1.07, 20, 14, 0, Math.PI, 0, 2.3), mats.hair, 0, 0.0, 0.012, { outline: 'thick' });
   const spike = (len, r, x, y, z, rx, rz, mat = mats.hair) => {
@@ -265,5 +296,5 @@ export function createAnimeModel(teamColor) {
   J.legL = leg(-1);
   J.legR = leg(1);
 
-  return { root, joints: J };
+  return { root, joints: J, mats };
 }

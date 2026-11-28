@@ -69,13 +69,13 @@ All player movement goes through one controller,
 tuning value is in `src/movement/movementConfig.js`.
 
 - Run, sprint, jump, momentum-preserving air steering.
-- **Wall climb:** jump at any wall while holding W to run up it. You get
-  about a second of climbing per wall, then you slide down slowly. Let go of
-  W to drop off.
-- **Mantle:** when the top of the wall comes within reach, you pop up and
-  over it automatically. Low walls and cover get vaulted the same way.
-- **Wall jump:** press Space while on or touching a wall to kick off it. A
-  new wall gives you a fresh climb, so you can chain wall to wall.
+- **Walls are not climbable** (climbing code stays in, switched off with
+  `climb.enabled` in the config).
+- **Vault:** run into low, thin cover (up to about 1.5 m) and you hop over it
+  without losing speed.
+- **Mantle:** jump at a ledge that comes within reach and you pull yourself
+  up onto it. Low but deep obstacles, like big crates, are mantled from a run.
+- **Wall jump:** press Space while in the air against a wall to kick off it.
 
 ## Player and camera
 
@@ -84,15 +84,25 @@ The player is a cel-shaded anime-style humanoid built from smooth rounded shapes
 spiky hair, a team-colored jacket and a weapon holstered on the back.
 
 `src/player/character.js` animates it procedurally from the player's
-velocity and grounded state, never the other way round. It blends idle,
-an anime "ninja run" (torso pitched far forward, head up, arms swept
-straight back, long strides with high knees), strafe and backpedal (legs turn toward the movement
-direction while the upper body keeps facing the aim), a ninja leap on
-running jumps (torso forward, arms swept back, lead knee up), a knee tuck on
-standing jumps, a front flip on sprint jumps and jump-pad launches, a
-balanced falling pose, and two landings: a quick knee-bend absorb, and a
-three-point hero landing (one knee down, hand on the ground) after big
-drops. Tuning values live in `CHARACTER_CONFIG`.
+velocity, grounded state and movement events, never the other way round:
+
+- Gaits blend by speed: a natural walk (arms swinging opposite the legs,
+  hips and shoulders counter-rotating, pelvis dropping on the swing side), an
+  athletic jog with pumping arms, and the anime ninja run at sprint speed.
+- Body language: legs turn toward the movement direction while the upper body
+  keeps facing the aim, the body leans into acceleration, rocks back when
+  stopping and banks into turns.
+- Jumps (ninja leap, knee tuck, front flips), falling, landings (knee-bend
+  absorb, three-point hero landing), and parkour clips: a one-handed speed
+  vault that alternates sides, and a pull-up mantle with the knee driving
+  onto the ledge.
+- Every joint eases toward its target, so transitions never snap.
+- Secondary motion in `src/player/effects.js`: a cloth-simulated scarf, hair
+  that sways with movement, blinking, and dust puffs on landings, vaults and
+  hard footfalls.
+
+Gait and animation tuning lives in `CHARACTER_CONFIG`, poses in
+`src/player/poses.js`.
 
 It is seen from an over-the-shoulder third-person camera
 (`src/player/thirdPersonCamera.js`) that turns 1:1 with the mouse, pulls in
@@ -107,9 +117,8 @@ Camera values live in `CAMERA_CONFIG`.
 | Mouse | Look |
 | W A S D | Move |
 | Shift | Sprint / fast fly |
-| Space | Jump, or wall jump while on a wall (fly up in free fly) |
-| W into a wall (in the air) | Climb the wall |
-| C | Fly down in free fly |
+| Space | Jump, or wall jump in the air against a wall (fly up in free fly) |
+| C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
 | 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
@@ -127,10 +136,12 @@ src/
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
   controls/explorer.js  input and modes (player, overview, free fly)
-  movement/movementController.js  all player physics: run, jump, climb, wall jump
+  movement/movementController.js  all player physics: run, jump, vault, mantle, wall jump
   movement/movementConfig.js      every movement tuning value
   player/animeModel.js  anime character model and joint hierarchy
-  player/character.js   procedural animation (run, jump, land, flip)
+  player/character.js   procedural animator (gaits, jumps, landings, parkour)
+  player/poses.js       pose library and parkour keyframe clips
+  player/effects.js     scarf cloth, dust puffs
   player/thirdPersonCamera.js  over-the-shoulder camera with wall collision
 ```
 

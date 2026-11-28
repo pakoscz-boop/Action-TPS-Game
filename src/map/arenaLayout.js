@@ -70,7 +70,7 @@ const red = { team: 'red' };
 // ---------------------------------------------------------------------------
 const redHalf = [
   // Spawn deck: 4 m high, backed by the end wall.
-  box('platform', 52, 0, 14, 28, 4, 0, red),
+  box('platform', 52.5, 0, 15, 28, 4, 0, red), // x 45..60, flush with the end wall
   ...bothZ((s) => box('cover', 45.6, 9 * s, 1, 6, 1.2, 4)), // front lip
   box('cover', 56, 0, 2, 2, 2, 4), // spawn crate
 

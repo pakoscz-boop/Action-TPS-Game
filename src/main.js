@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { arenaLayout } from './map/arenaLayout.js';
 import { buildArena } from './map/buildArena.js';
 import { Explorer } from './controls/explorer.js';
-import { MOVEMENT_CONFIG } from './movement/movementConfig.js';
 import { createCharacter } from './player/character.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
 
@@ -15,11 +14,26 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const sky = new THREE.Color('#9ec7ef');
+const sky = new THREE.Color('#a9d0f2');
 scene.background = sky;
 scene.fog = new THREE.Fog(sky, 140, 340);
 
-const camera = new THREE.PerspectiveCamera(80, innerWidth / innerHeight, 0.1, 800);
+// Gradient sky dome: deep blue overhead fading to a pale horizon.
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(500, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    uniforms: { top: { value: new THREE.Color('#3f86e0') }, horizon: { value: new THREE.Color('#d7ecfb') } },
+    vertexShader: 'varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying vec3 vDir; void main() { float t = pow(clamp(vDir.y, 0.0, 1.0), 0.55); gl_FragColor = vec4(mix(horizon, top, t), 1.0); }',
+  }),
+);
+skyDome.raycast = () => {};
+scene.add(skyDome);
+
+const camera = new THREE.PerspectiveCamera(80, innerWidth / innerHeight, 0.1, 1200);
 
 scene.add(new THREE.HemisphereLight('#e6f2ff', '#5f564c', 1.2));
 const sun = new THREE.DirectionalLight('#fff6e8', 2.4);
@@ -49,6 +63,7 @@ const explorer = new Explorer(camera, renderer.domElement, arena, () => {
 
 const character = createCharacter('blue');
 scene.add(character.object);
+scene.add(character.effects);
 const tpsCamera = new ThirdPersonCamera(camera, arena.walkables);
 explorer.onTeleport = () => tpsCamera.snap();
 // Stand the character on the Blue spawn while the overview orbits.
@@ -75,13 +90,13 @@ renderer.setAnimationLoop((timestamp) => {
   explorer.update(dt, time);
   const playing = explorer.mode === 'walk';
   character.object.visible = explorer.mode !== 'fly';
+  character.effects.visible = character.object.visible;
   if (explorer.mode !== 'fly') {
     character.update(dt, {
       position: explorer.position,
       velocity: explorer.velocity,
       grounded: explorer.grounded || explorer.mode === 'overview',
       yaw: explorer.yaw,
-      sprintSpeed: MOVEMENT_CONFIG.ground.sprintSpeed,
       climbing: explorer.movement.climbing,
       wallNormal: explorer.movement.wallNormal,
       events: explorer.movement.events,
@@ -93,6 +108,7 @@ renderer.setAnimationLoop((timestamp) => {
     const speed = Math.hypot(explorer.velocity.x, explorer.velocity.z);
     const camDist = tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed });
     character.object.visible = camDist > CAMERA_CONFIG.hideCharacterBelow;
+    character.effects.visible = character.object.visible;
   }
   arena.update(time);
   renderer.render(scene, camera);

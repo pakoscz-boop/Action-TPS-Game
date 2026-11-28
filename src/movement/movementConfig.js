@@ -8,6 +8,7 @@ export const MOVEMENT_CONFIG = {
     stepHeight: 0.45, // ledges this high are stepped over
   },
   ground: {
+    walkSpeed: 3.6, // while holding the walk key
     speed: 8,
     sprintSpeed: 13,
     accel: 14, // how fast speed approaches the target on the ground (1/s)
@@ -17,24 +18,36 @@ export const MOVEMENT_CONFIG = {
     gravity: 25,
     jumpSpeed: 9,
   },
+  wall: {
+    detectDistance: 0.25, // how close (beyond the body radius) a wall must be to count
+    maxAngle: 55, // degrees between your input and the wall for vaults and mantles
+    // Wall jump: press jump while airborne against a wall.
+    jumpOut: 8, // away from the wall
+    jumpUp: 8.5,
+    jumpCarry: 0.5, // fraction of your input direction kept in the jump
+    regrabDelay: 0.25, // seconds before the same wall can be used again
+  },
+  parkour: {
+    // Vault: run into low, thin cover to hop over it without losing speed.
+    vaultMaxHeight: 1.55, // top of the obstacle above your feet
+    vaultMaxDepth: 1.6, // thicker obstacles are mantled onto instead
+    vaultMinSpeed: 3, // m/s toward the obstacle needed to vault from the ground
+    vaultClearance: 0.3, // how far above the top your feet clear it
+    vaultMinForwardSpeed: 7, // forward speed kept (or given) through the vault
+    // Mantle: pull up onto a ledge that is within reach while airborne,
+    // or onto low, deep obstacles from the ground.
+    mantleReach: 1.25, // ledge top this far above your feet can be grabbed
+    mantleClearance: 0.35,
+    mantleForwardSpeed: 3.5,
+  },
   climb: {
-    // Jump at a wall while holding forward to run up it.
-    speed: 7.5, // upward speed at the start of a climb
-    endSpeed: 3.5, // upward speed when the climb budget runs out
-    duration: 1.1, // seconds of climbing per wall before you start sliding
-    slideSpeed: 2.5, // max fall speed while hugging a wall with no climb left
-    sideSpeed: 2.5, // sideways drift along the wall while climbing
-    maxAngle: 55, // degrees between your input and the wall for a climb to start
-    detectDistance: 0.25, // how close (beyond the body radius) a wall must be
-    minWallHeight: 1.2, // walls lower than this above your feet are vaulted instead
-    // Mantle: pop up onto the top when it comes within reach.
-    mantleReach: 1.0, // wall top this far above the feet triggers the mantle
-    mantleUpSpeed: 6.5,
-    mantleForwardSpeed: 4,
-    // Wall jump: press jump while on a wall.
-    wallJumpOut: 8, // away from the wall
-    wallJumpUp: 8.5,
-    wallJumpCarry: 0.5, // fraction of your input direction kept in the jump
-    regrabDelay: 0.25, // seconds before you can grab a wall again after a wall jump
+    // Wall climbing is switched off: walls are not climbable.
+    enabled: false,
+    speed: 7.5,
+    endSpeed: 3.5,
+    duration: 1.1,
+    slideSpeed: 2.5,
+    sideSpeed: 2.5,
+    minWallHeight: 1.2,
   },
 };

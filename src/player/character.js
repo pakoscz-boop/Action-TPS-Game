@@ -1,276 +1,70 @@
 import * as THREE from 'three';
 import { TEAM_COLORS } from '../map/buildArena.js';
 import { createAnimeModel } from './animeModel.js';
+import { Scarf, Dust } from './effects.js';
+import {
+  JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
+  idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
+  VAULT_CLIP, MANTLE_CLIP,
+} from './poses.js';
 
-// Player character: the anime model from animeModel.js plus a procedural
-// animator. Animation is purely visual. It reads the player's state
-// (velocity, grounded, aim) and never moves the player, so physics stays
-// the single source of truth for movement.
+// Player character: the anime model plus a procedural animator. Animation is
+// purely visual. It reads the player's state (velocity, grounded, events)
+// and never moves the player, so physics stays the source of truth.
 //
-// Poses are built per state (idle, run, air) and blended with smoothed
-// weights, then landing, flip and aim layers are applied on top.
+// Each frame: pick and blend base poses (idle, walk, jog, sprint, air),
+// layer one-shot clips on top (vault, mantle, landings, flips), add body
+// language from acceleration and turning, then ease every joint toward the
+// result so nothing snaps. Secondary motion (scarf, hair, blinking) and dust
+// puffs run last.
 
 export const CHARACTER_CONFIG = {
-  strideLength: 2.4, // meters per full run cycle (two steps) at jog speed
-  sprintStrideLength: 3.3, // longer strides when sprinting
-  turnSpeed: 20, // how fast the body turns to face the aim direction (1/s)
+  // Gaits blend by horizontal speed (m/s).
+  walkSpeed: 3.6,
+  jogSpeed: 8,
+  sprintSpeed: 13,
+  walkStride: 1.45, // meters per full gait cycle (two steps)
+  jogStride: 2.3,
+  sprintStride: 3.3,
+  turnSpeed: 16, // how fast the body turns to face the aim (1/s)
+  jointSmoothing: 24, // how fast joints ease toward the target pose (1/s)
   blendSpeed: 12, // how fast poses blend between states (1/s)
+  leanFromAccel: 0.018, // forward/back lean per m/s² of acceleration
+  bankFromTurn: 0.035, // sideways bank per rad/s of turning at full speed
   hardLandingSpeed: 11, // fall speed (m/s) at or above which the hero landing plays
-  hardLandingDuration: 0.7, // seconds, three-point landing
-  softLandingDuration: 0.3, // seconds, knee-bend landing
-  flipLaunchSpeed: 14, // vertical launch speed (m/s) that triggers a front flip (jump pads)
-  flipDuration: 0.75, // seconds, jump-pad flip
-  sprintFlipSpeed: 11, // horizontal speed (m/s) at which a jump becomes a ninja flip
-  sprintFlipDuration: 0.55, // seconds, fits inside a normal jump's airtime
-  wallJumpFlipDuration: 0.5, // seconds, back tuck when kicking off a wall
-  climbCycleLength: 1.3, // meters climbed per full hand-over-hand cycle
+  hardLandingDuration: 0.7,
+  softLandingDuration: 0.3,
+  flipLaunchSpeed: 14, // jump-pad launches flip
+  flipDuration: 0.75,
+  sprintFlipSpeed: 11, // jumps at this horizontal speed become a front flip
+  sprintFlipDuration: 0.55,
+  wallJumpFlipDuration: 0.5,
+  vaultDuration: 0.5,
+  mantleDuration: 0.6,
+  climbCycleLength: 1.3,
+  blinkEvery: [2.2, 5.5], // seconds between blinks (random in range)
+  blinkLength: 0.11,
 };
 
-const JOINTS = [
-  'hips', 'spine', 'chest', 'neck', 'head',
-  'armL.shoulder', 'armL.elbow', 'armL.wrist', 'armR.shoulder', 'armR.elbow', 'armR.wrist',
-  'legL.hip', 'legL.knee', 'legL.ankle', 'legR.hip', 'legR.knee', 'legR.ankle',
-];
+const C = CHARACTER_CONFIG;
 
-const emptyPose = () => {
-  const p = { height: 0 };
-  for (const j of JOINTS) p[j] = [0, 0, 0];
-  return p;
-};
-
-function blendInto(out, pose, w) {
-  if (w <= 0) return;
-  out.height += pose.height * w;
-  for (const j of JOINTS) for (let i = 0; i < 3; i++) out[j][i] += pose[j][i] * w;
+function gaitWeights(speed) {
+  if (speed <= C.walkSpeed) return { walk: 1, jog: 0, sprint: 0 };
+  if (speed <= C.jogSpeed) {
+    const t = (speed - C.walkSpeed) / (C.jogSpeed - C.walkSpeed);
+    return { walk: 1 - t, jog: t, sprint: 0 };
+  }
+  const t = Math.min(1, (speed - C.jogSpeed) / (C.sprintSpeed - C.jogSpeed));
+  return { walk: 0, jog: 1 - t, sprint: t };
 }
 
-function idlePose(t) {
-  const p = emptyPose();
-  const breath = Math.sin(t * 2.2);
-  p.spine[0] = -0.03;
-  p.chest[0] = -0.02 * breath;
-  p.neck[0] = 0.02 * breath;
-  p['armL.shoulder'] = [0.05, 0, -0.14 - 0.02 * breath];
-  p['armR.shoulder'] = [0.05, 0, 0.14 + 0.02 * breath];
-  p['armL.elbow'][0] = 0.3;
-  p['armR.elbow'][0] = 0.3;
-  p['legL.hip'] = [0.04, 0.08, -0.06];
-  p['legR.hip'] = [-0.04, -0.08, 0.06];
-  p['legL.knee'][0] = -0.06;
-  p['legR.knee'][0] = -0.06;
-  p.height = -0.01 + 0.004 * breath;
-  return p;
+function strideFor(w) {
+  return w.walk * C.walkStride + w.jog * C.jogStride + w.sprint * C.sprintStride;
 }
-
-// Run cycle in the anime "ninja run" style: torso pitched far forward, head
-// up looking ahead, arms swept straight back behind the body, long reaching
-// strides with high knees. phase advances 2π per two steps; sprint is 0..1.
-function runPose(phase, sprint) {
-  const p = emptyPose();
-  const s = Math.sin(phase);
-  const c = Math.cos(phase);
-  const s2 = Math.sin(phase * 2);
-  const amp = 0.85 + 0.25 * sprint;
-
-  // Legs: big forward reach (the torso lean shifts the swing forward),
-  // knee folds high during the forward swing, toes push off behind.
-  const legBias = 0.3 + 0.1 * sprint;
-  p['legL.hip'][0] = legBias + s * amp;
-  p['legR.hip'][0] = legBias - s * amp;
-  p['legL.knee'][0] = -(0.3 + (1.5 + 0.4 * sprint) * Math.max(0, c));
-  p['legR.knee'][0] = -(0.3 + (1.5 + 0.4 * sprint) * Math.max(0, -c));
-  p['legL.ankle'][0] = -0.45 * Math.max(0, -s) + 0.2 * Math.max(0, c);
-  p['legR.ankle'][0] = -0.45 * Math.max(0, s) + 0.2 * Math.max(0, -c);
-
-  // Arms: locked straight back and a little out, trailing behind the body,
-  // with a small flutter from the footfalls.
-  const back = -(0.82 + 0.1 * sprint) + 0.05 * s2;
-  p['armL.shoulder'] = [back + 0.04 * s, 0.25, -0.22];
-  p['armR.shoulder'] = [back - 0.04 * s, -0.25, 0.22];
-  p['armL.elbow'][0] = 0.1;
-  p['armR.elbow'][0] = 0.1;
-  p['armL.wrist'][0] = -0.35; // palms flick up behind
-  p['armR.wrist'][0] = -0.35;
-
-  // Torso pitched hard forward from the hips, head raised to look ahead.
-  p.hips[0] = -0.12 - 0.06 * sprint;
-  p.spine[0] = -(0.62 + 0.14 * sprint);
-  p.chest[0] = -0.05;
-  p.hips[1] = -s * 0.14; // hips rotate with the stride, shoulders stay square
-  p.hips[2] = c * 0.04;
-  p.chest[1] = s * 0.08;
-  p.neck[0] = 0.5 + 0.14 * sprint;
-  p.head[0] = 0.18;
-  // Low, driving stance; highest mid-flight between steps.
-  p.height = -0.09 + 0.05 * Math.abs(s);
-  return p;
-}
-
-// Airborne poses. Moving jumps use a ninja leap (torso forward, arms swept
-// back, lead knee up, trail leg stretched behind); standing jumps tuck both
-// knees. Both open into a balanced falling pose that reaches for the ground.
-function riseNinja() {
-  const p = emptyPose();
-  p.hips[0] = -0.1;
-  p.spine[0] = -0.55;
-  p.neck[0] = 0.5;
-  p.head[0] = 0.15;
-  p['armL.shoulder'] = [-1.0, 0.25, -0.3];
-  p['armR.shoulder'] = [-1.0, -0.25, 0.3];
-  p['armL.elbow'][0] = 0.1;
-  p['armR.elbow'][0] = 0.1;
-  p['armL.wrist'][0] = -0.35;
-  p['armR.wrist'][0] = -0.35;
-  p['legL.hip'][0] = 1.45;
-  p['legL.knee'][0] = -1.9;
-  p['legL.ankle'][0] = -0.2;
-  p['legR.hip'][0] = -0.55;
-  p['legR.knee'][0] = -0.5;
-  p['legR.ankle'][0] = -0.5;
-  return p;
-}
-
-function riseStanding() {
-  const p = emptyPose();
-  p.spine[0] = -0.15;
-  p.neck[0] = 0.15;
-  p['armL.shoulder'] = [0.4, 0, -0.6];
-  p['armR.shoulder'] = [0.4, 0, 0.6];
-  p['armL.elbow'][0] = 1.0;
-  p['armR.elbow'][0] = 1.0;
-  p['legL.hip'][0] = 1.2;
-  p['legL.knee'][0] = -1.9;
-  p['legR.hip'][0] = 1.0;
-  p['legR.knee'][0] = -1.7;
-  p['legL.ankle'][0] = -0.3;
-  p['legR.ankle'][0] = -0.3;
-  return p;
-}
-
-// Tight ball for flips.
-function tuckPose() {
-  const p = emptyPose();
-  p.spine[0] = -0.5;
-  p.chest[0] = -0.2;
-  p.neck[0] = 0.4;
-  p['armL.shoulder'] = [0.9, 0, -0.2];
-  p['armR.shoulder'] = [0.9, 0, 0.2];
-  p['armL.elbow'][0] = 1.4;
-  p['armR.elbow'][0] = 1.4;
-  p['legL.hip'][0] = 1.55;
-  p['legR.hip'][0] = 1.5;
-  p['legL.knee'][0] = -2.2;
-  p['legR.knee'][0] = -2.2;
-  p['legL.ankle'][0] = -0.4;
-  p['legR.ankle'][0] = -0.4;
-  return p;
-}
-
-function fallPose() {
-  const p = emptyPose();
-  p.spine[0] = -0.25;
-  p.neck[0] = 0.3;
-  p['armL.shoulder'] = [-0.5, 0, -1.0];
-  p['armR.shoulder'] = [-0.5, 0, 1.0];
-  p['armL.elbow'][0] = 0.3;
-  p['armR.elbow'][0] = 0.3;
-  p['legL.hip'][0] = 0.45;
-  p['legL.knee'][0] = -0.7;
-  p['legR.hip'][0] = 0.15;
-  p['legR.knee'][0] = -0.5;
-  p['legL.ankle'][0] = -0.2;
-  p['legR.ankle'][0] = -0.2;
-  return p;
-}
-
-// vy: vertical speed, lunge: 0 (standing jump) .. 1 (running jump).
-function airPose(vy, lunge) {
-  const out = emptyPose();
-  const t = THREE.MathUtils.clamp((vy + 2) / 7, 0, 1); // 1 = rising
-  blendInto(out, riseNinja(), t * lunge);
-  blendInto(out, riseStanding(), t * (1 - lunge));
-  blendInto(out, fallPose(), 1 - t);
-  return out;
-}
-
-// Running up a wall hand over hand: arms reach overhead in turn, knees
-// drive up to plant the feet, head tilted up toward the top.
-function climbPose(phase) {
-  const p = emptyPose();
-  const s = Math.sin(phase);
-  const c = Math.cos(phase);
-  p.spine[0] = -0.12;
-  p.neck[0] = 0.4;
-  p.head[0] = 0.15;
-  p['armL.shoulder'] = [2.45 + 0.45 * s, 0, -0.25];
-  p['armR.shoulder'] = [2.45 - 0.45 * s, 0, 0.25];
-  p['armL.elbow'][0] = 0.25 + 0.75 * Math.max(0, -s);
-  p['armR.elbow'][0] = 0.25 + 0.75 * Math.max(0, s);
-  p['armL.wrist'][0] = 0.3;
-  p['armR.wrist'][0] = 0.3;
-  p['legL.hip'][0] = 0.75 - 0.65 * s;
-  p['legR.hip'][0] = 0.75 + 0.65 * s;
-  p['legL.knee'][0] = -(0.5 + 1.0 * Math.max(0, -c));
-  p['legR.knee'][0] = -(0.5 + 1.0 * Math.max(0, c));
-  p['legL.ankle'][0] = 0.3;
-  p['legR.ankle'][0] = 0.3;
-  p.hips[2] = 0.06 * s;
-  return p;
-}
-
-// Hero landing: deep crouch on one knee, one hand on the ground, the other
-// arm swept back, head up.
-function landHardPose() {
-  const p = emptyPose();
-  p.height = -0.45;
-  p.hips[0] = -0.3;
-  p.spine[0] = -0.45;
-  p.neck[0] = 0.55;
-  p.head[0] = 0.2;
-  p['legL.hip'] = [1.6, 0, -0.15];
-  p['legL.knee'][0] = -2.2;
-  p['legL.ankle'][0] = 0.5;
-  p['legR.hip'] = [0.4, 0, 0.12];
-  p['legR.knee'][0] = -1.95;
-  p['legR.ankle'][0] = -0.4;
-  p['armR.shoulder'] = [0.95, 0, 0.15];
-  p['armR.elbow'][0] = 0.15;
-  p['armR.wrist'][0] = -0.6;
-  p['armL.shoulder'] = [-1.2, 0.2, -0.45];
-  p['armL.elbow'][0] = 0.2;
-  p['armL.wrist'][0] = -0.3;
-  return p;
-}
-
-// Quick absorb: knees bend, arms come forward.
-function landSoftPose() {
-  const p = emptyPose();
-  p.height = -0.16;
-  p.spine[0] = -0.3;
-  p.neck[0] = 0.25;
-  p['legL.hip'][0] = 0.6;
-  p['legR.hip'][0] = 0.6;
-  p['legL.knee'][0] = -1.1;
-  p['legR.knee'][0] = -1.1;
-  p['legL.ankle'][0] = 0.4;
-  p['legR.ankle'][0] = 0.4;
-  p['armL.shoulder'] = [0.2, 0, -0.35];
-  p['armR.shoulder'] = [0.2, 0, 0.35];
-  p['armL.elbow'][0] = 0.5;
-  p['armR.elbow'][0] = 0.5;
-  return p;
-}
-
-function scalePose(p, k) {
-  p.height *= k;
-  for (const j of JOINTS) for (let i = 0; i < 3; i++) p[j][i] *= k;
-}
-
-const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
 export function createCharacter(team = 'blue') {
-  const model = createAnimeModel(TEAM_COLORS[team]);
+  const teamColor = TEAM_COLORS[team];
+  const model = createAnimeModel(teamColor);
   const J = model.joints;
   const nodes = {};
   for (const name of JOINTS) {
@@ -279,62 +73,102 @@ export function createCharacter(team = 'blue') {
   }
   const hipsBaseY = J.hips.position.y;
 
-  const state = {
+  const effects = new THREE.Group();
+  const scarf = new Scarf(J.scarfAnchor, teamColor, model.mats.skin.gradientMap);
+  const dust = new Dust();
+  effects.add(scarf.group, dust.group);
+
+  const smoothed = emptyPose(); // what is actually shown
+  const st = {
     time: 0,
     facing: 0,
+    yawRate: 0,
     phase: 0,
-    runW: 0,
+    moveW: 0,
     airW: 0,
-    sprint: 0,
     legYaw: 0,
+    fwdSpeed: 0,
+    rightSpeed: 0,
+    accF: 0,
+    accR: 0,
     land: null, // { hard, t, duration, strength }
+    clip: null, // { keys, t, duration, mirror }
+    vaultSide: 1,
     wasGrounded: true,
     airVy: 0,
     lunge: 0,
     flip: -1,
     flipDuration: 1,
-    flipDir: 1, // 1 = front flip, -1 = back flip
+    flipDir: 1,
     climbW: 0,
     climbPhase: 0,
-    mantle: 0,
     pitch: 0,
+    hair: new THREE.Vector2(),
+    hairVel: new THREE.Vector2(),
+    blinkIn: 3,
+    blinkLeft: 0,
   };
 
   return {
     object: model.root,
+    effects, // world-space extras (scarf, dust); add to the scene
 
-    update(dt, { position, velocity, grounded, yaw, sprintSpeed, climbing = false, wallNormal = null, events = [] }) {
-      const C = CHARACTER_CONFIG;
-      const st = state;
+    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, events = [] }) {
       st.time += dt;
       model.root.position.copy(position);
 
-      // Upper body faces the aim; smooth only the visual turn.
-      // While climbing, the body turns to face the wall instead.
+      // Facing: the aim, except while climbing or mid-parkour (face the obstacle).
       st.climbW = approach(st.climbW, climbing ? 1 : 0, 16, dt);
-      const faceYaw = climbing && wallNormal ? Math.atan2(wallNormal.x, wallNormal.z) : yaw;
+      const faceWall = (climbing || st.clip) && wallNormal;
+      const faceYaw = faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : yaw;
+      const prevFacing = st.facing;
       st.facing += wrapAngle(faceYaw - st.facing) * Math.min(1, C.turnSpeed * dt);
+      st.yawRate = approach(st.yawRate, wrapAngle(st.facing - prevFacing) / Math.max(dt, 1e-4), 10, dt);
       model.root.rotation.y = st.facing;
 
-      // Velocity relative to facing.
+      // Velocity relative to facing, and smoothed acceleration for body lean.
       const speed = Math.hypot(velocity.x, velocity.z);
       const fwd = -Math.sin(st.facing) * velocity.x - Math.cos(st.facing) * velocity.z;
       const right = Math.cos(st.facing) * velocity.x - Math.sin(st.facing) * velocity.z;
+      if (dt > 0) {
+        st.accF = approach(st.accF, (fwd - st.fwdSpeed) / dt, 8, dt);
+        st.accR = approach(st.accR, (right - st.rightSpeed) / dt, 8, dt);
+      }
+      st.fwdSpeed = fwd;
+      st.rightSpeed = right;
 
-      // Legs point along the movement direction (up to ~65°); running
-      // backward plays the cycle in reverse.
+      // Legs point along the movement direction; backward plays in reverse.
       let moveAngle = speed > 0.5 ? Math.atan2(right, fwd) : 0;
       let dir = 1;
       if (Math.abs(moveAngle) > 1.9) {
         moveAngle = wrapAngle(moveAngle - Math.PI);
         dir = -1;
       }
-      st.legYaw = approach(st.legYaw, THREE.MathUtils.clamp(-moveAngle, -1.15, 1.15), 14, dt);
+      st.legYaw = approach(st.legYaw, THREE.MathUtils.clamp(-moveAngle, -1.15, 1.15), 12, dt);
 
-      // Takeoff and landing events.
+      // One-shot events from the movement controller.
       if (!grounded) st.airVy = velocity.y;
-      if (st.wasGrounded && !grounded) {
-        st.land = null;
+      for (const e of events) {
+        if (e === 'vault' || e === 'mantle') {
+          st.vaultSide = -st.vaultSide;
+          st.clip = {
+            keys: e === 'vault' ? VAULT_CLIP : MANTLE_CLIP,
+            t: 0,
+            duration: e === 'vault' ? C.vaultDuration : C.mantleDuration,
+            mirror: e === 'vault' && st.vaultSide < 0,
+          };
+          st.flip = -1;
+          st.land = null;
+          dust.emit(position, 6, 1.6, 0.5, 0.3);
+        } else if (e === 'wallJump') {
+          st.flip = 0;
+          st.flipDuration = C.wallJumpFlipDuration;
+          st.flipDir = -1;
+          st.land = null;
+          st.clip = null;
+        }
+      }
+      if (st.wasGrounded && !grounded && !st.clip) {
         st.lunge = THREE.MathUtils.clamp((speed - 2) / 6, 0, 1);
         if (velocity.y > C.flipLaunchSpeed) {
           st.flip = 0;
@@ -346,67 +180,74 @@ export function createCharacter(team = 'blue') {
           st.flipDir = 1;
         }
       }
-      for (const e of events) {
-        if (e === 'wallJump') {
-          st.flip = 0;
-          st.flipDuration = C.wallJumpFlipDuration;
-          st.flipDir = -1;
-          st.land = null;
-        } else if (e === 'mantle') {
-          st.mantle = 1;
-          st.flip = -1;
-        }
-      }
-      if (climbing) st.climbPhase += (Math.max(0, velocity.y) / C.climbCycleLength) * Math.PI * 2 * dt;
-      st.mantle = Math.max(0, st.mantle - 3 * dt);
       if (!st.wasGrounded && grounded) {
         const impact = -st.airVy;
-        const hard = impact >= C.hardLandingSpeed;
-        st.land = {
-          hard,
-          t: 0,
-          duration: hard ? C.hardLandingDuration : C.softLandingDuration,
-          strength: hard ? 1 : THREE.MathUtils.clamp(impact / 10, 0.3, 1),
-        };
+        const hard = impact >= C.hardLandingSpeed && !st.clip;
+        if (!st.clip || hard) {
+          st.land = {
+            hard,
+            t: 0,
+            duration: hard ? C.hardLandingDuration : C.softLandingDuration,
+            strength: hard ? 1 : THREE.MathUtils.clamp(impact / 10, 0.25, 1),
+          };
+        }
         st.flip = -1;
+        dust.emit(position, hard ? 14 : 7, hard ? 3.2 : 1.6, hard ? 0.9 : 0.5);
       }
       st.wasGrounded = grounded;
 
       // State weights.
-      st.sprint = approach(st.sprint, THREE.MathUtils.clamp((speed - 8) / (sprintSpeed - 8), 0, 1), 8, dt);
-      st.runW = approach(st.runW, grounded ? THREE.MathUtils.clamp(speed / 4, 0, 1) : 0, C.blendSpeed, dt);
+      st.moveW = approach(st.moveW, grounded ? THREE.MathUtils.clamp(speed / 1.2, 0, 1) : 0, C.blendSpeed, dt);
       st.airW = approach(st.airW, grounded ? 0 : 1, C.blendSpeed * 1.3, dt);
-
+      const gait = gaitWeights(speed);
       if (grounded) {
-        const stride = THREE.MathUtils.lerp(C.strideLength, C.sprintStrideLength, st.sprint);
-        st.phase += (speed / stride) * Math.PI * 2 * dt * dir;
+        const before = Math.floor(st.phase / Math.PI);
+        st.phase += (speed / strideFor(gait)) * Math.PI * 2 * dt * dir;
+        // A footfall every half cycle: kick up a little dust when running hard.
+        if (Math.floor(st.phase / Math.PI) !== before && speed > C.jogSpeed + 1) {
+          dust.emit(position, 2, 0.8, 0.35, 0.25);
+        }
       }
+      if (climbing) st.climbPhase += (Math.max(0, velocity.y) / C.climbCycleLength) * Math.PI * 2 * dt;
 
-      // Blend poses.
+      // Base pose.
       const pose = emptyPose();
       const groundW = 1 - st.airW;
-      blendInto(pose, idlePose(st.time), groundW * (1 - st.runW));
-      blendInto(pose, runPose(st.phase, st.sprint), groundW * st.runW);
-      // Air: during a flip, curl into a tuck that opens up at the end.
+      blendInto(pose, idlePose(st.time), groundW * (1 - st.moveW));
+      const loco = emptyPose();
+      if (gait.walk > 0) blendInto(loco, walkPose(st.phase), gait.walk);
+      if (gait.jog > 0) blendInto(loco, jogPose(st.phase), gait.jog);
+      if (gait.sprint > 0) blendInto(loco, sprintPose(st.phase, 1), gait.sprint);
+      blendInto(pose, loco, groundW * st.moveW);
+
       const air = airPose(st.airVy, st.lunge);
       if (st.flip >= 0) {
         const tuckW = Math.sin(Math.min(1, st.flip * 1.25) * Math.PI) ** 0.5;
         scalePose(air, 1 - tuckW);
         blendInto(air, tuckPose(), tuckW);
       }
-      if (st.mantle > 0) {
-        const m = Math.sin(st.mantle * Math.PI) * 0.8; // quick knee tuck over the edge
-        scalePose(air, 1 - m);
-        blendInto(air, tuckPose(), m);
-      }
-      if (st.climbW > 0) {
+      if (st.climbW > 0.001) {
         scalePose(air, 1 - st.climbW);
         blendInto(air, climbPose(st.climbPhase), st.climbW);
       }
       blendInto(pose, air, st.airW);
 
-      // Landing: snap into the pose, hold, then ease out. Running out of a
-      // hero landing shortens it so movement never feels stuck.
+      // Body language: lower body follows movement, upper body keeps the aim.
+      const yawW = st.moveW * groundW;
+      pose.hips[1] += st.legYaw * yawW;
+      pose.chest[1] -= st.legYaw * yawW * 0.75;
+      pose.neck[1] -= st.legYaw * yawW * 0.25;
+      // Lean into acceleration, rock back when stopping, bank into turns.
+      const speedFactor = Math.min(1, speed / C.jogSpeed);
+      pose.spine[0] += THREE.MathUtils.clamp(-st.accF * C.leanFromAccel, -0.3, 0.22) * groundW;
+      pose.spine[2] += THREE.MathUtils.clamp(-st.accR * C.leanFromAccel * 0.7 + st.yawRate * C.bankFromTurn * speedFactor, -0.25, 0.25) * groundW;
+      if (fwd < -0.5) pose.spine[0] += 0.4 * yawW * gait.sprint + 0.1 * yawW; // stand taller backpedaling
+      // Arms swing out a little when strafing.
+      const strafe = THREE.MathUtils.clamp(Math.abs(right) / C.jogSpeed, 0, 1) * yawW;
+      pose['armL.shoulder'][2] -= 0.15 * strafe;
+      pose['armR.shoulder'][2] += 0.15 * strafe;
+
+      // Landing.
       if (st.land) {
         const L = st.land;
         L.t += dt / L.duration;
@@ -415,31 +256,42 @@ export function createCharacter(team = 'blue') {
           const attack = Math.min(1, L.t / 0.08);
           const hold = L.hard ? 0.35 : 0.2;
           const release = L.t < hold ? 1 : 1 - (L.t - hold) / (1 - hold);
-          const ease = release * release * (3 - 2 * release);
-          const w = attack * ease * L.strength * (L.hard ? 1 - 0.55 * st.runW : 1);
+          const w = attack * release * release * (3 - 2 * release) * L.strength * (L.hard ? 1 - 0.55 * st.moveW : 1);
           scalePose(pose, 1 - w);
           blendInto(pose, L.hard ? landHardPose() : landSoftPose(), w);
         }
       }
 
-      // Lower body follows movement direction; upper body keeps facing the aim.
-      const yawW = st.runW * groundW;
-      pose.hips[1] += st.legYaw * yawW;
-      pose.chest[1] -= st.legYaw * yawW * 0.75;
-      pose.neck[1] -= st.legYaw * yawW * 0.25;
-
-      // Lean into turns and strafes.
-      pose.spine[2] += THREE.MathUtils.clamp(-right / sprintSpeed, -1, 1) * 0.12 * groundW;
-      if (fwd < -0.5) pose.spine[0] += 0.45 * st.runW; // stand taller when backpedaling
+      // Parkour clips (vault, mantle) override most of the body.
+      if (st.clip) {
+        const K = st.clip;
+        K.t += dt / K.duration;
+        if (K.t >= 1) st.clip = null;
+        else {
+          let clipPose = sampleClip(K.keys, K.t);
+          if (K.mirror) clipPose = mirrorPose(clipPose);
+          const w = Math.min(1, K.t / 0.08) * (K.t < 0.72 ? 1 : 1 - (K.t - 0.72) / 0.28);
+          scalePose(pose, 1 - w);
+          blendInto(pose, clipPose, w);
+        }
+      }
 
       // Vertical aim.
       pose.chest[0] += st.pitch * 0.25;
       pose.head[0] += st.pitch * 0.45;
 
-      for (const name of JOINTS) nodes[name].rotation.set(...pose[name]);
-      J.hips.position.y = hipsBaseY + pose.height;
+      // Ease every joint toward the target so transitions never snap.
+      const k = 1 - Math.exp(-C.jointSmoothing * dt);
+      for (const name of JOINTS) {
+        const s = smoothed[name];
+        const t = pose[name];
+        for (let i = 0; i < 3; i++) s[i] += (t[i] - s[i]) * k;
+        nodes[name].rotation.set(s[0], s[1], s[2]);
+      }
+      smoothed.height += (pose.height - smoothed.height) * k;
+      J.hips.position.y = hipsBaseY + smoothed.height;
 
-      // Front flip on big launches (jump pads).
+      // Flips rotate the whole body around the hips.
       if (st.flip >= 0) {
         st.flip += dt / st.flipDuration;
         if (st.flip >= 1) st.flip = -1;
@@ -449,10 +301,35 @@ export function createCharacter(team = 'blue') {
           J.hips.position.y += 0.15 * Math.sin(st.flip * Math.PI);
         }
       }
+
+      // Hair: a spring that trails behind movement and bounces with the body.
+      const hairTarget = THREE.MathUtils.clamp(fwd * 0.018 - st.accF * 0.004 + (grounded ? 0 : -velocity.y * 0.012), -0.25, 0.4);
+      const hairSide = THREE.MathUtils.clamp(-right * 0.012 + st.yawRate * 0.03, -0.25, 0.25);
+      const hairSteps = Math.ceil(dt / (1 / 120));
+      for (let i = 0; i < hairSteps; i++) {
+        const h = dt / hairSteps;
+        st.hairVel.x += ((hairTarget - st.hair.x) * 140 - st.hairVel.x * 11) * h;
+        st.hairVel.y += ((hairSide - st.hair.y) * 140 - st.hairVel.y * 11) * h;
+        st.hair.addScaledVector(st.hairVel, h);
+      }
+      J.hair.rotation.set(st.hair.x, 0, st.hair.y);
+
+      // Blinking.
+      st.blinkIn -= dt;
+      if (st.blinkIn <= 0) {
+        st.blinkLeft = C.blinkLength;
+        st.blinkIn = THREE.MathUtils.randFloat(C.blinkEvery[0], C.blinkEvery[1]);
+      }
+      st.blinkLeft -= dt;
+      J.face.material.map = st.blinkLeft > 0 ? J.faceTextures.closed : J.faceTextures.open;
+
+      model.root.updateMatrixWorld(true);
+      scarf.update(dt, st.facing, st.time);
+      dust.update(dt);
     },
 
     aim(pitch) {
-      state.pitch = pitch;
+      st.pitch = pitch;
     },
   };
 }

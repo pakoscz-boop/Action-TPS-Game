@@ -6,8 +6,8 @@ import { MOVEMENT_CONFIG } from './movementConfig.js';
 // fixed timestep (driven by the caller), so results don't depend on frame
 // rate. Animation and camera only read its state.
 //
-// States: grounded, airborne, climbing (running up a wall), plus one-shot
-// events (jump, wallJump, mantle, land) the animator can react to.
+// States: grounded, airborne, climbing (switched off in the config), plus
+// one-shot events (jump, wallJump, vault, mantle, land) the animator reacts to.
 
 const tmp = new THREE.Vector3();
 
@@ -38,30 +38,43 @@ export class MovementController {
     this.regrab = 0;
   }
 
-  // input: { wish: unit Vector3 in world space (or zero), sprint, jumpHeld, jumpPressed }
+  // input: { wish: unit Vector3 in world space (or zero), sprint, walk, jumpHeld, jumpPressed }
   step(dt, input) {
     const C = this.config;
     this.regrab = Math.max(0, this.regrab - dt);
     const wall = this.findWall();
     const into = wall ? -input.wish.dot(wall.normal) : 0; // 1 = pushing straight into the wall
-    const facingWall = into >= Math.cos(THREE.MathUtils.degToRad(C.climb.maxAngle));
+    const facingWall = into >= Math.cos(THREE.MathUtils.degToRad(C.wall.maxAngle));
     const reach = wall ? wall.top - this.position.y : 0;
+    const P = C.parkour;
 
     if (this.climbing) {
-      if (!wall || wall.collider !== this.lastWall) this.stopClimb();
+      if (!C.climb.enabled || !wall || wall.collider !== this.lastWall) this.stopClimb();
       else if (input.jumpPressed) this.wallJump(wall, input);
       else if (!facingWall) this.stopClimb();
-      else if (reach <= C.climb.mantleReach) this.mantle(wall);
+      else if (reach <= P.mantleReach) this.mantle(wall);
       else this.climbStep(dt, wall, input);
     }
 
     if (!this.climbing) {
       const startedGrounded = this.grounded;
+      // Running into low cover: vault it, or mantle onto it if it's deep.
+      if (startedGrounded && wall && facingWall && reach > C.body.stepHeight && reach <= P.vaultMaxHeight) {
+        const towardWall = -(this.velocity.x * wall.normal.x + this.velocity.z * wall.normal.z);
+        if (towardWall >= P.vaultMinSpeed || input.jumpPressed) {
+          if (wall.depth <= P.vaultMaxDepth) this.vault(wall);
+          else this.mantle(wall);
+          this.integrate(dt);
+          return;
+        }
+      }
       this.moveStep(dt, input);
       if (!startedGrounded && !this.grounded && wall && this.regrab <= 0) {
         if (input.jumpPressed) this.wallJump(wall, input);
-        else if (facingWall && reach > C.body.stepHeight && reach <= C.climb.mantleReach) this.mantle(wall);
-        else if (facingWall && reach >= C.climb.minWallHeight) this.startClimb(wall);
+        else if (facingWall && reach > C.body.stepHeight && reach <= P.mantleReach) {
+          if (wall.depth <= P.vaultMaxDepth && reach <= P.vaultMaxHeight) this.vault(wall);
+          else this.mantle(wall);
+        } else if (C.climb.enabled && facingWall && reach >= C.climb.minWallHeight) this.startClimb(wall);
       }
     }
 
@@ -71,7 +84,7 @@ export class MovementController {
   // Ground and air movement.
   moveStep(dt, input) {
     const C = this.config;
-    const speed = input.sprint ? C.ground.sprintSpeed : C.ground.speed;
+    const speed = input.walk ? C.ground.walkSpeed : input.sprint ? C.ground.sprintSpeed : C.ground.speed;
     // On the ground, ease toward the wish velocity. In the air, keep
     // momentum unless the player steers.
     if (this.grounded) {
@@ -126,24 +139,43 @@ export class MovementController {
   wallJump(wall, input) {
     const C = this.config;
     tmp.copy(input.wish).addScaledVector(wall.normal, -input.wish.dot(wall.normal)); // along the wall
-    this.velocity.set(0, C.climb.wallJumpUp, 0)
-      .addScaledVector(wall.normal, C.climb.wallJumpOut)
-      .addScaledVector(tmp, C.ground.speed * C.climb.wallJumpCarry);
+    this.velocity.set(0, C.wall.jumpUp, 0)
+      .addScaledVector(wall.normal, C.wall.jumpOut)
+      .addScaledVector(tmp, C.ground.speed * C.wall.jumpCarry);
     this.climbing = false;
     this.lastWall = wall.collider;
-    this.regrab = C.climb.regrabDelay;
+    this.regrab = C.wall.regrabDelay;
     this.events.push('wallJump');
   }
 
+  // Pull up onto a ledge: rise just above the top, then move onto it.
   mantle(wall) {
     const C = this.config;
-    const rise = Math.max(0, wall.top - this.position.y) + 0.3;
-    this.velocity.y = Math.max(C.climb.mantleUpSpeed, Math.sqrt(2 * C.air.gravity * rise));
-    this.velocity.x = -wall.normal.x * C.climb.mantleForwardSpeed;
-    this.velocity.z = -wall.normal.z * C.climb.mantleForwardSpeed;
+    const rise = Math.max(0, wall.top - this.position.y) + C.parkour.mantleClearance;
+    this.velocity.y = Math.sqrt(2 * C.air.gravity * rise);
+    this.velocity.x = -wall.normal.x * C.parkour.mantleForwardSpeed;
+    this.velocity.z = -wall.normal.z * C.parkour.mantleForwardSpeed;
     this.climbing = false;
+    this.grounded = false;
     this.regrab = 0.3;
+    this.wallNormal.copy(wall.normal);
     this.events.push('mantle');
+  }
+
+  // Hop over low cover, keeping (or gaining) forward speed.
+  vault(wall) {
+    const C = this.config;
+    const P = C.parkour;
+    const rise = Math.max(0, wall.top - this.position.y) + P.vaultClearance;
+    const forward = Math.max(P.vaultMinForwardSpeed, -(this.velocity.x * wall.normal.x + this.velocity.z * wall.normal.z));
+    // Keep sideways momentum, replace the into-wall part with the vault speed.
+    const along = tmp.set(this.velocity.x, 0, this.velocity.z).addScaledVector(wall.normal, -tmp.dot(wall.normal));
+    this.velocity.set(along.x - wall.normal.x * forward, Math.sqrt(2 * C.air.gravity * rise), along.z - wall.normal.z * forward);
+    this.climbing = false;
+    this.grounded = false;
+    this.regrab = 0.3;
+    this.wallNormal.copy(wall.normal);
+    this.events.push('vault');
   }
 
   integrate(dt) {
@@ -188,7 +220,7 @@ export class MovementController {
   findWall() {
     const C = this.config;
     const p = this.position;
-    const range = C.body.radius + C.climb.detectDistance;
+    const range = C.body.radius + C.wall.detectDistance;
     let best = null;
     let bestDist = Infinity;
     for (const collider of this.arena.colliders) {
@@ -201,7 +233,9 @@ export class MovementController {
       const d = Math.hypot(dx, dz);
       if (d > range || d < 1e-6 || d >= bestDist) continue;
       bestDist = d;
-      best = { collider, normal: new THREE.Vector3(dx / d, 0, dz / d), top: box.max.y };
+      const normal = new THREE.Vector3(dx / d, 0, dz / d);
+      const depth = Math.abs(normal.x) > Math.abs(normal.z) ? box.max.x - box.min.x : box.max.z - box.min.z;
+      best = { collider, normal, top: box.max.y, depth };
     }
     return best;
   }
