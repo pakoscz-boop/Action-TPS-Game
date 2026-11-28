@@ -64,11 +64,22 @@ Rough top view (not to scale):
 
 ## Player and camera
 
-The player is a light-armored runner built from primitives
-(`src/player/character.js`), seen from an over-the-shoulder third-person
-camera (`src/player/thirdPersonCamera.js`). The camera turns 1:1 with the
-mouse, pulls in when a wall gets behind it, and widens the FOV slightly at
-high speed. Camera values live in `CAMERA_CONFIG`.
+The player is a cel-shaded anime-style humanoid built from primitives
+(`src/player/animeModel.js`): toon shading with ink outlines, a painted face,
+spiky hair, a team-colored jacket and a weapon holstered on the back.
+
+`src/player/character.js` animates it procedurally from the player's
+velocity and grounded state, never the other way round. It blends idle,
+run (opposite arm and leg swing, pumping elbows, shoulder twist, forward
+lean, head kept level), strafe and backpedal (legs turn toward the movement
+direction while the upper body keeps facing the aim), a tucked rising jump,
+an open falling pose, a landing crouch scaled by impact speed, and a front
+flip on jump-pad launches. Tuning values live in `CHARACTER_CONFIG`.
+
+It is seen from an over-the-shoulder third-person camera
+(`src/player/thirdPersonCamera.js`) that turns 1:1 with the mouse, pulls in
+when a wall gets behind it, and widens the FOV slightly at high speed.
+Camera values live in `CAMERA_CONFIG`.
 
 ## Controls
 
@@ -98,7 +109,8 @@ src/
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
   controls/explorer.js  input, placeholder walk physics, overview and free fly
-  player/character.js   player model and its procedural animation
+  player/animeModel.js  anime character model and joint hierarchy
+  player/character.js   procedural animation (run, jump, land, flip)
   player/thirdPersonCamera.js  over-the-shoulder camera with wall collision
 ```
 

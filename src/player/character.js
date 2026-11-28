@@ -1,166 +1,261 @@
 import * as THREE from 'three';
 import { TEAM_COLORS } from '../map/buildArena.js';
+import { createAnimeModel } from './animeModel.js';
 
-// Player character: a light-armored arena runner built from primitives.
-// Proportions are for a 1.8 m tall player whose feet sit at the group origin
-// and who faces -Z in local space (the same way the camera looks at yaw 0).
+// Player character: the anime model from animeModel.js plus a procedural
+// animator. Animation is purely visual. It reads the player's state
+// (velocity, grounded, aim) and never moves the player, so physics stays
+// the single source of truth for movement.
 //
-// Animation here is purely visual. It reads the player's state (velocity,
-// grounded) and never moves the player.
+// Poses are built per state (idle, run, air) and blended with smoothed
+// weights, then landing, aim and flip layers are added on top.
 
 export const CHARACTER_CONFIG = {
-  height: 1.8,
-  strideLength: 1.6, // meters per full leg cycle at a run
-  turnSpeed: 18, // how fast the body turns to face the aim direction (1/s)
-  maxLean: 0.22, // radians of forward lean at sprint speed
+  strideLength: 2.1, // meters per full run cycle (two steps) at jog speed
+  sprintStrideLength: 2.9, // longer strides when sprinting
+  turnSpeed: 20, // how fast the body turns to face the aim direction (1/s)
+  blendSpeed: 12, // how fast poses blend between states (1/s)
+  landRecover: 5, // how fast the landing crouch recovers (1/s)
+  flipLaunchSpeed: 14, // vertical launch speed (m/s) that triggers a front flip
+  flipDuration: 0.75, // seconds
 };
 
-function part(geo, mat, x, y, z) {
-  const m = new THREE.Mesh(geo, mat);
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
+const JOINTS = [
+  'hips', 'spine', 'chest', 'neck', 'head',
+  'armL.shoulder', 'armL.elbow', 'armL.wrist', 'armR.shoulder', 'armR.elbow', 'armR.wrist',
+  'legL.hip', 'legL.knee', 'legL.ankle', 'legR.hip', 'legR.knee', 'legR.ankle',
+];
+
+const emptyPose = () => {
+  const p = { height: 0 };
+  for (const j of JOINTS) p[j] = [0, 0, 0];
+  return p;
+};
+
+function blendInto(out, pose, w) {
+  if (w <= 0) return;
+  out.height += pose.height * w;
+  for (const j of JOINTS) for (let i = 0; i < 3; i++) out[j][i] += pose[j][i] * w;
 }
 
-// A limb that hangs from a pivot (shoulder or hip), so rotating the pivot swings it.
-function limb(upperLen, lowerLen, radius, mats) {
-  const root = new THREE.Group();
-  const upper = part(new THREE.CapsuleGeometry(radius, upperLen - radius * 2, 4, 10), mats.suit, 0, -upperLen / 2, 0);
-  root.add(upper);
-  const joint = new THREE.Group();
-  joint.position.y = -upperLen;
-  root.add(joint);
-  const lower = part(new THREE.CapsuleGeometry(radius * 0.9, lowerLen - radius * 2, 4, 10), mats.armor, 0, -lowerLen / 2, 0);
-  joint.add(lower);
-  return { root, joint, lower };
+function idlePose(t) {
+  const p = emptyPose();
+  const breath = Math.sin(t * 2.2);
+  p.spine[0] = -0.03;
+  p.chest[0] = -0.02 * breath;
+  p.neck[0] = 0.02 * breath;
+  p['armL.shoulder'] = [0.05, 0, -0.14 - 0.02 * breath];
+  p['armR.shoulder'] = [0.05, 0, 0.14 + 0.02 * breath];
+  p['armL.elbow'][0] = 0.3;
+  p['armR.elbow'][0] = 0.3;
+  p['legL.hip'] = [0.04, 0.08, -0.06];
+  p['legR.hip'] = [-0.04, -0.08, 0.06];
+  p['legL.knee'][0] = -0.06;
+  p['legR.knee'][0] = -0.06;
+  p.height = -0.01 + 0.004 * breath;
+  return p;
 }
+
+// Run cycle. phase advances 2π per two steps. sprint is 0..1.
+function runPose(phase, sprint) {
+  const p = emptyPose();
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+  const amp = 0.6 + 0.3 * sprint;
+
+  // Legs: thigh swing, knee folds during the forward swing, toes push off.
+  p['legL.hip'][0] = s * amp * 1.1;
+  p['legR.hip'][0] = -s * amp * 1.1;
+  p['legL.knee'][0] = -(0.2 + (1.3 + 0.4 * sprint) * Math.max(0, c));
+  p['legR.knee'][0] = -(0.2 + (1.3 + 0.4 * sprint) * Math.max(0, -c));
+  p['legL.ankle'][0] = -0.35 * Math.max(0, -s) + 0.15 * Math.max(0, c);
+  p['legR.ankle'][0] = -0.35 * Math.max(0, s) + 0.15 * Math.max(0, -c);
+
+  // Arms swing opposite to the legs, elbows bent and pumping.
+  p['armL.shoulder'] = [-s * amp * 1.3, 0, -0.18];
+  p['armR.shoulder'] = [s * amp * 1.3, 0, 0.18];
+  p['armL.elbow'][0] = 1.25 + 0.3 * -s;
+  p['armR.elbow'][0] = 1.25 + 0.3 * s;
+  p['armL.wrist'][0] = -0.2;
+  p['armR.wrist'][0] = -0.2;
+
+  // Torso leans forward, shoulders twist against the hips, head stays level.
+  const twist = s * 0.22 * amp;
+  p.spine[0] = -(0.2 + 0.22 * sprint);
+  p.chest[1] = twist;
+  p.hips[1] = -twist * 0.6;
+  p.hips[2] = c * 0.05;
+  p.neck[1] = -twist * 0.4;
+  p.neck[0] = 0.14 + 0.14 * sprint; // look ahead despite the lean
+  // Body is highest mid-flight between steps.
+  p.height = -0.03 + 0.05 * Math.abs(s);
+  return p;
+}
+
+// Airborne: tucked rising pose blending into an open falling pose.
+function airPose(vy) {
+  const rise = emptyPose();
+  rise['legL.hip'][0] = 1.25;
+  rise['legL.knee'][0] = -1.9;
+  rise['legL.ankle'][0] = -0.3;
+  rise['legR.hip'][0] = -0.3;
+  rise['legR.knee'][0] = -1.0;
+  rise['legR.ankle'][0] = -0.4;
+  rise['armL.shoulder'] = [-0.6, 0, -0.75];
+  rise['armL.elbow'][0] = 0.7;
+  rise['armR.shoulder'] = [0.5, 0, 0.55];
+  rise['armR.elbow'][0] = 1.3;
+  rise.spine[0] = -0.12;
+  rise.neck[0] = 0.1;
+
+  const fall = emptyPose();
+  fall['legL.hip'] = [0.55, 0, -0.1];
+  fall['legL.knee'][0] = -0.6;
+  fall['legR.hip'] = [0.1, 0, 0.1];
+  fall['legR.knee'][0] = -0.35;
+  fall['legL.ankle'][0] = -0.25;
+  fall['legR.ankle'][0] = -0.3;
+  fall['armL.shoulder'] = [0.25, 0, -1.15];
+  fall['armR.shoulder'] = [0.25, 0, 1.15];
+  fall['armL.elbow'][0] = 0.35;
+  fall['armR.elbow'][0] = 0.35;
+  fall.spine[0] = 0.04;
+
+  const out = emptyPose();
+  const t = THREE.MathUtils.clamp((vy + 3) / 8, 0, 1); // 1 = rising
+  blendInto(out, rise, t);
+  blendInto(out, fall, 1 - t);
+  return out;
+}
+
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const approach = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
 export function createCharacter(team = 'blue') {
-  const teamColor = TEAM_COLORS[team];
-  const mats = {
-    suit: new THREE.MeshStandardMaterial({ color: '#373e4c', roughness: 0.8 }),
-    armor: new THREE.MeshStandardMaterial({ color: '#e9ecf1', roughness: 0.45, metalness: 0.1 }),
-    team: new THREE.MeshStandardMaterial({ color: teamColor, roughness: 0.5 }),
-    visor: new THREE.MeshStandardMaterial({ color: '#0b0f16', emissive: teamColor, emissiveIntensity: 1.6, roughness: 0.2 }),
-    glow: new THREE.MeshStandardMaterial({ color: '#0b0f16', emissive: '#22e3ff', emissiveIntensity: 2 }),
+  const model = createAnimeModel(TEAM_COLORS[team]);
+  const J = model.joints;
+  const nodes = {};
+  for (const name of JOINTS) {
+    const [a, b] = name.split('.');
+    nodes[name] = b ? J[a][b] : J[a];
+  }
+  const hipsBaseY = J.hips.position.y;
+
+  const state = {
+    time: 0,
+    facing: 0,
+    phase: 0,
+    runW: 0,
+    airW: 0,
+    sprint: 0,
+    legYaw: 0,
+    land: 0,
+    wasGrounded: true,
+    airVy: 0,
+    flip: -1,
+    pitch: 0,
   };
 
-  const root = new THREE.Group(); // at the feet, rotated to face aim
-  const body = new THREE.Group(); // bobs and leans
-  root.add(body);
-
-  // Hips and torso.
-  const hipY = 0.92;
-  const pelvis = part(new THREE.BoxGeometry(0.36, 0.18, 0.22), mats.suit, 0, hipY, 0);
-  body.add(pelvis);
-  const torso = new THREE.Group();
-  torso.position.y = hipY + 0.08;
-  body.add(torso);
-  torso.add(part(new THREE.CapsuleGeometry(0.17, 0.3, 4, 12), mats.suit, 0, 0.27, 0));
-  const chest = part(new THREE.BoxGeometry(0.42, 0.3, 0.26), mats.armor, 0, 0.4, -0.01);
-  torso.add(chest);
-  torso.add(part(new THREE.BoxGeometry(0.43, 0.05, 0.27), mats.team, 0, 0.29, -0.01)); // team stripe
-  torso.add(part(new THREE.BoxGeometry(0.3, 0.34, 0.12), mats.armor, 0, 0.38, 0.18)); // back unit
-  for (const x of [-0.08, 0.08]) torso.add(part(new THREE.CylinderGeometry(0.035, 0.035, 0.26, 8), mats.glow, x, 0.36, 0.25));
-
-  // Head and helmet.
-  const head = new THREE.Group();
-  head.position.y = 0.66;
-  torso.add(head);
-  head.add(part(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 10), mats.suit, 0, 0.02, 0));
-  head.add(part(new THREE.SphereGeometry(0.135, 20, 16), mats.armor, 0, 0.16, 0));
-  const visor = part(new THREE.BoxGeometry(0.22, 0.07, 0.08), mats.visor, 0, 0.17, -0.1);
-  head.add(visor);
-  head.add(part(new THREE.BoxGeometry(0.04, 0.06, 0.2), mats.team, 0, 0.29, 0.01)); // crest
-
-  // Arms (pivot at shoulders).
-  const arms = [-1, 1].map((side) => {
-    const a = limb(0.3, 0.3, 0.055, mats);
-    a.root.position.set(0.27 * side, 0.52, 0);
-    torso.add(a.root);
-    a.root.add(part(new THREE.SphereGeometry(0.09, 12, 10), mats.team, 0, 0, 0)); // shoulder pad
-    a.lower.add(part(new THREE.BoxGeometry(0.08, 0.08, 0.09), mats.suit, 0, -0.17, 0)); // hand
-    return a;
-  });
-
-  // Legs (pivot at hips).
-  const legs = [-1, 1].map((side) => {
-    const l = limb(0.44, 0.44, 0.075, mats);
-    l.root.position.set(0.11 * side, hipY, 0);
-    body.add(l.root);
-    l.lower.add(part(new THREE.BoxGeometry(0.12, 0.08, 0.24), mats.suit, 0, -0.22, -0.04)); // boot
-    l.lower.add(part(new THREE.BoxGeometry(0.03, 0.03, 0.18), mats.glow, 0.065 * side, -0.2, -0.04)); // boot light
-    return l;
-  });
-
-  // Placeholder rifle held in front, pointing forward.
-  const gun = new THREE.Group();
-  gun.position.set(0.12, 0.38, -0.3);
-  torso.add(gun);
-  gun.add(part(new THREE.BoxGeometry(0.08, 0.12, 0.55), mats.suit, 0, 0, 0));
-  gun.add(part(new THREE.BoxGeometry(0.03, 0.03, 0.5), mats.glow, 0.045, 0.02, -0.02));
-  gun.add(part(new THREE.CylinderGeometry(0.022, 0.022, 0.2, 8), mats.armor, 0, 0.02, -0.36).rotateX(Math.PI / 2));
-
-  // Rest pose: both arms raised to hold the rifle.
-  for (const [i, a] of arms.entries()) {
-    a.root.rotation.x = 1.1;
-    a.root.rotation.z = i === 0 ? 0.5 : -0.25;
-    a.joint.rotation.x = 0.6;
-  }
-
-  let phase = 0;
-  let facing = 0;
-
   return {
-    object: root,
-    // Sync visuals with the player state. `yaw` is where the player aims.
+    object: model.root,
+
     update(dt, { position, velocity, grounded, yaw, sprintSpeed }) {
-      root.position.copy(position);
+      const C = CHARACTER_CONFIG;
+      const st = state;
+      st.time += dt;
+      model.root.position.copy(position);
 
-      // Face the aim direction, smoothing only the visual turn.
-      let diff = yaw - facing;
-      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      facing += diff * Math.min(1, CHARACTER_CONFIG.turnSpeed * dt);
-      root.rotation.y = facing;
+      // Upper body faces the aim; smooth only the visual turn.
+      st.facing += wrapAngle(yaw - st.facing) * Math.min(1, C.turnSpeed * dt);
+      model.root.rotation.y = st.facing;
 
-      // Movement relative to facing: forward (+) / strafe (+right).
+      // Velocity relative to facing.
       const speed = Math.hypot(velocity.x, velocity.z);
-      const fwd = -Math.sin(facing) * velocity.x - Math.cos(facing) * velocity.z;
-      const right = Math.cos(facing) * velocity.x - Math.sin(facing) * velocity.z;
-      const run = Math.min(1, speed / 6);
+      const fwd = -Math.sin(st.facing) * velocity.x - Math.cos(st.facing) * velocity.z;
+      const right = Math.cos(st.facing) * velocity.x - Math.sin(st.facing) * velocity.z;
+
+      // Legs point along the movement direction (up to ~65°); running
+      // backward plays the cycle in reverse.
+      let moveAngle = speed > 0.5 ? Math.atan2(right, fwd) : 0;
+      let dir = 1;
+      if (Math.abs(moveAngle) > 1.9) {
+        moveAngle = wrapAngle(moveAngle - Math.PI);
+        dir = -1;
+      }
+      st.legYaw = approach(st.legYaw, THREE.MathUtils.clamp(-moveAngle, -1.15, 1.15), 14, dt);
+
+      // Takeoff and landing events.
+      if (!grounded) st.airVy = velocity.y;
+      if (st.wasGrounded && !grounded && velocity.y > C.flipLaunchSpeed) st.flip = 0;
+      if (!st.wasGrounded && grounded) {
+        st.land = THREE.MathUtils.clamp(-st.airVy / 16, 0.15, 1);
+        st.flip = -1;
+      }
+      st.wasGrounded = grounded;
+      st.land = Math.max(0, st.land - C.landRecover * dt * st.land - 0.5 * dt);
+
+      // State weights.
+      st.sprint = approach(st.sprint, THREE.MathUtils.clamp((speed - 8) / (sprintSpeed - 8), 0, 1), 8, dt);
+      st.runW = approach(st.runW, grounded ? THREE.MathUtils.clamp(speed / 4, 0, 1) : 0, C.blendSpeed, dt);
+      st.airW = approach(st.airW, grounded ? 0 : 1, C.blendSpeed * 1.3, dt);
 
       if (grounded) {
-        phase += (speed / CHARACTER_CONFIG.strideLength) * Math.PI * 2 * dt * Math.sign(fwd || 1);
-        const swing = Math.sin(phase) * 0.9 * run;
-        legs[0].root.rotation.x = swing;
-        legs[1].root.rotation.x = -swing;
-        legs[0].joint.rotation.x = -Math.max(0, -Math.cos(phase)) * 1.2 * run;
-        legs[1].joint.rotation.x = -Math.max(0, Math.cos(phase)) * 1.2 * run;
-        const strafe = THREE.MathUtils.clamp(right / 8, -1, 1) * 0.25;
-        legs[0].root.rotation.z = strafe;
-        legs[1].root.rotation.z = strafe;
-        body.position.y = Math.abs(Math.sin(phase)) * 0.06 * run;
-      } else {
-        // Airborne: knees tucked, one leg forward.
-        legs[0].root.rotation.x = 0.7;
-        legs[0].joint.rotation.x = -1.1;
-        legs[1].root.rotation.x = -0.2;
-        legs[1].joint.rotation.x = -0.7;
-        legs[0].root.rotation.z = legs[1].root.rotation.z = 0;
-        body.position.y = 0.05;
+        const stride = THREE.MathUtils.lerp(C.strideLength, C.sprintStrideLength, st.sprint);
+        st.phase += (speed / stride) * Math.PI * 2 * dt * dir;
       }
 
-      // Lean into movement.
-      const leanF = THREE.MathUtils.clamp(fwd / sprintSpeed, -1, 1) * CHARACTER_CONFIG.maxLean;
-      const leanS = THREE.MathUtils.clamp(right / sprintSpeed, -1, 1) * CHARACTER_CONFIG.maxLean * 0.6;
-      body.rotation.x += (-leanF - body.rotation.x) * Math.min(1, 10 * dt);
-      body.rotation.z += (-leanS - body.rotation.z) * Math.min(1, 10 * dt);
+      // Blend poses.
+      const pose = emptyPose();
+      const groundW = 1 - st.airW;
+      blendInto(pose, idlePose(st.time), groundW * (1 - st.runW));
+      blendInto(pose, runPose(st.phase, st.sprint), groundW * st.runW);
+      const air = airPose(st.flip >= 0 ? 6 : st.airVy);
+      blendInto(pose, air, st.airW);
+
+      // Landing crouch.
+      const L = st.land;
+      pose.height -= 0.2 * L;
+      pose['legL.hip'][0] += 0.7 * L;
+      pose['legR.hip'][0] += 0.7 * L;
+      pose['legL.knee'][0] -= 1.2 * L;
+      pose['legR.knee'][0] -= 1.2 * L;
+      pose['legL.ankle'][0] += 0.45 * L;
+      pose['legR.ankle'][0] += 0.45 * L;
+      pose.spine[0] -= 0.35 * L;
+      pose['armL.shoulder'][2] -= 0.4 * L;
+      pose['armR.shoulder'][2] += 0.4 * L;
+
+      // Lower body follows movement direction; upper body keeps facing the aim.
+      const yawW = st.runW * groundW;
+      pose.hips[1] += st.legYaw * yawW;
+      pose.chest[1] -= st.legYaw * yawW * 0.75;
+      pose.neck[1] -= st.legYaw * yawW * 0.25;
+
+      // Lean into turns and strafes.
+      pose.spine[2] += THREE.MathUtils.clamp(-right / sprintSpeed, -1, 1) * 0.12 * groundW;
+      if (fwd < -0.5) pose.spine[0] += 0.18 * st.runW; // lean back when backpedaling
+
+      // Vertical aim.
+      pose.chest[0] += st.pitch * 0.25;
+      pose.head[0] += st.pitch * 0.45;
+
+      for (const name of JOINTS) nodes[name].rotation.set(...pose[name]);
+      J.hips.position.y = hipsBaseY + pose.height;
+
+      // Front flip on big launches (jump pads).
+      if (st.flip >= 0) {
+        st.flip += dt / C.flipDuration;
+        if (st.flip >= 1) st.flip = -1;
+        else {
+          const e = st.flip * st.flip * (3 - 2 * st.flip);
+          J.hips.rotation.x -= e * Math.PI * 2;
+          J.hips.position.y += 0.15 * Math.sin(st.flip * Math.PI);
+        }
+      }
     },
-    // Tilt the upper body to follow vertical aim.
+
     aim(pitch) {
-      torso.rotation.x = pitch * 0.5;
-      head.rotation.x = pitch * 0.4;
+      state.pitch = pitch;
     },
   };
 }
