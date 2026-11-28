@@ -147,7 +147,9 @@ export function createAnimeModel(teamColor) {
     parent.add(j);
     return j;
   };
-  const capsule = (r, len) => new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 6, 14);
+  const capsule = (r, len) => new THREE.CapsuleGeometry(r, Math.max(0.001, len - 2 * r), 8, 20);
+  // Smooth body shell from a radius profile [[radius, y], ...] closed at both ends.
+  const lathe = (profile) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 28);
 
   const root = new THREE.Group();
   const J = {};
@@ -156,23 +158,23 @@ export function createAnimeModel(teamColor) {
   J.hips = joint(root, 0, 0.93, 0);
   add(J.hips, new THREE.SphereGeometry(0.14, 18, 12).scale(1.05, 0.75, 0.8), mats.suit, 0, 0, 0);
   // Belt.
-  add(J.hips, new THREE.CylinderGeometry(0.148, 0.15, 0.05, 20).scale(1, 1, 0.8), mats.trim, 0, 0.06, 0);
+  add(J.hips, new THREE.TorusGeometry(0.135, 0.022, 10, 32).rotateX(Math.PI / 2).scale(1, 1, 0.8), mats.trim, 0, 0.06, 0);
 
   // Spine and chest.
   J.spine = joint(J.hips, 0, 0.08, 0);
-  add(J.spine, new THREE.CylinderGeometry(0.115, 0.13, 0.2, 16).scale(1, 1, 0.78), mats.suit, 0, 0.08, 0);
+  add(J.spine, lathe([[0, -0.03], [0.11, -0.02], [0.122, 0.04], [0.112, 0.12], [0.125, 0.19], [0, 0.2]]).scale(1, 1, 0.78), mats.suit, 0, 0, 0);
   J.chest = joint(J.spine, 0, 0.17, 0);
   // Cropped jacket over the chest.
-  add(J.chest, new THREE.CylinderGeometry(0.16, 0.125, 0.28, 18).scale(1, 1, 0.72), mats.jacket, 0, 0.07, 0, { outline: 'thick' });
-  add(J.chest, new THREE.BoxGeometry(0.025, 0.27, 0.02), mats.trim, 0, 0.07, -0.118, { outline: false }); // zipper
+  add(J.chest, lathe([[0, -0.085], [0.118, -0.08], [0.13, -0.02], [0.152, 0.08], [0.165, 0.16], [0.14, 0.21], [0.07, 0.235], [0, 0.24]]).scale(1, 1, 0.72), mats.jacket, 0, 0, 0, { outline: 'thick' });
+  add(J.chest, new THREE.TorusGeometry(0.12, 0.012, 8, 28).rotateX(Math.PI / 2).scale(1, 1, 0.72), mats.trim, 0, -0.075, 0, { outline: false }); // hem trim
   add(J.chest, new THREE.TorusGeometry(0.085, 0.025, 8, 20).rotateX(Math.PI / 2), mats.trim, 0, 0.21, 0); // collar
   // Back unit with a holstered weapon.
-  add(J.chest, new THREE.BoxGeometry(0.2, 0.22, 0.07), mats.suit, 0, 0.06, 0.13);
+  add(J.chest, capsule(0.07, 0.22).scale(1.35, 1, 0.55), mats.suit, 0, 0.06, 0.13);
   for (const x of [-0.055, 0.055]) add(J.chest, new THREE.CylinderGeometry(0.018, 0.018, 0.18, 8), mats.glow, x, 0.06, 0.17, { outline: false });
   const holster = joint(J.chest, 0.02, 0.02, 0.19);
   holster.rotation.z = 0.75;
-  add(holster, new THREE.BoxGeometry(0.06, 0.62, 0.08), mats.suit, 0, 0, 0);
-  add(holster, new THREE.BoxGeometry(0.015, 0.5, 0.085), mats.glow, 0.03, 0, 0, { outline: false });
+  add(holster, capsule(0.035, 0.62).scale(1, 1, 1.2), mats.suit, 0, 0, 0);
+  add(holster, capsule(0.009, 0.48), mats.glow, 0.03, 0, 0, { outline: false });
 
   // Neck and head (anime proportions: large head, small jaw).
   J.neck = joint(J.chest, 0, 0.22, 0);
@@ -232,12 +234,13 @@ export function createAnimeModel(teamColor) {
     const shoulder = joint(J.chest, side * 0.19, 0.17, 0);
     add(shoulder, new THREE.SphereGeometry(0.065, 14, 10), mats.jacket, 0, 0, 0); // shoulder cap
     add(shoulder, capsule(0.048, 0.28), mats.jacket, 0, -0.13, 0);
-    add(shoulder, new THREE.CylinderGeometry(0.055, 0.055, 0.03, 12), mats.trim, 0, -0.22, 0); // cuff
+    add(shoulder, new THREE.TorusGeometry(0.048, 0.012, 8, 24).rotateX(Math.PI / 2), mats.trim, 0, -0.22, 0); // cuff
     const elbow = joint(shoulder, 0, -0.27, 0);
     add(elbow, capsule(0.04, 0.25), mats.skin, 0, -0.11, 0);
     const wrist = joint(elbow, 0, -0.24, 0);
-    add(wrist, new THREE.BoxGeometry(0.07, 0.09, 0.055), mats.gloves, 0, -0.04, 0); // hand
-    add(wrist, new THREE.BoxGeometry(0.025, 0.05, 0.03), mats.gloves, side * -0.04, -0.02, -0.02); // thumb
+    add(elbow, new THREE.SphereGeometry(0.043, 16, 12), mats.skin, 0, 0, 0, { outline: false }); // smooth elbow
+    add(wrist, new THREE.SphereGeometry(0.045, 18, 14).scale(0.85, 1.15, 0.7), mats.gloves, 0, -0.045, 0); // hand
+    add(wrist, new THREE.SphereGeometry(0.017, 12, 10).scale(1, 1.7, 1), mats.gloves, side * -0.036, -0.03, -0.018); // thumb
     return { shoulder, elbow, wrist };
   };
   J.armL = arm(-1);
@@ -250,12 +253,13 @@ export function createAnimeModel(teamColor) {
     const knee = joint(hip, 0, -0.43, 0);
     add(knee, capsule(0.058, 0.3), mats.suit, 0, -0.12, 0);
     // Tall boots.
-    add(knee, new THREE.CylinderGeometry(0.068, 0.062, 0.24, 14), mats.boots, 0, -0.27, 0);
-    add(knee, new THREE.CylinderGeometry(0.07, 0.07, 0.03, 14), mats.jacket, 0, -0.15, 0); // boot band
+    add(knee, new THREE.SphereGeometry(0.062, 16, 12), mats.suit, 0, 0, 0, { outline: false }); // smooth knee
+    add(knee, lathe([[0, -0.12], [0.06, -0.115], [0.064, 0.0], [0.07, 0.1], [0.066, 0.12], [0, 0.125]]), mats.boots, 0, -0.27, 0);
+    add(knee, new THREE.TorusGeometry(0.066, 0.012, 8, 24).rotateX(Math.PI / 2), mats.jacket, 0, -0.15, 0); // boot band
     const ankle = joint(knee, 0, -0.42, 0);
-    add(ankle, new THREE.BoxGeometry(0.1, 0.08, 0.22), mats.boots, 0, -0.03, -0.05);
-    add(ankle, new THREE.BoxGeometry(0.105, 0.025, 0.225), mats.soles, 0, -0.075, -0.05, { outline: false });
-    add(ankle, new THREE.BoxGeometry(0.02, 0.02, 0.16), mats.glow, side * 0.052, -0.03, -0.05, { outline: false });
+    add(ankle, capsule(0.05, 0.23).rotateX(Math.PI / 2).scale(1, 0.85, 1), mats.boots, 0, -0.03, -0.05);
+    add(ankle, new THREE.SphereGeometry(0.06, 18, 12).scale(0.9, 0.3, 2.0), mats.soles, 0, -0.068, -0.05, { outline: false });
+    add(ankle, capsule(0.008, 0.14).rotateX(Math.PI / 2), mats.glow, side * 0.05, -0.03, -0.05, { outline: false });
     return { hip, knee, ankle };
   };
   J.legL = leg(-1);

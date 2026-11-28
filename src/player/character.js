@@ -11,8 +11,8 @@ import { createAnimeModel } from './animeModel.js';
 // weights, then landing, aim and flip layers are added on top.
 
 export const CHARACTER_CONFIG = {
-  strideLength: 2.1, // meters per full run cycle (two steps) at jog speed
-  sprintStrideLength: 2.9, // longer strides when sprinting
+  strideLength: 2.4, // meters per full run cycle (two steps) at jog speed
+  sprintStrideLength: 3.3, // longer strides when sprinting
   turnSpeed: 20, // how fast the body turns to face the aim direction (1/s)
   blendSpeed: 12, // how fast poses blend between states (1/s)
   landRecover: 5, // how fast the landing crouch recovers (1/s)
@@ -56,39 +56,47 @@ function idlePose(t) {
   return p;
 }
 
-// Run cycle. phase advances 2π per two steps. sprint is 0..1.
+// Run cycle in the anime "ninja run" style: torso pitched far forward, head
+// up looking ahead, arms swept straight back behind the body, long reaching
+// strides with high knees. phase advances 2π per two steps; sprint is 0..1.
 function runPose(phase, sprint) {
   const p = emptyPose();
   const s = Math.sin(phase);
   const c = Math.cos(phase);
-  const amp = 0.6 + 0.3 * sprint;
+  const s2 = Math.sin(phase * 2);
+  const amp = 0.85 + 0.25 * sprint;
 
-  // Legs: thigh swing, knee folds during the forward swing, toes push off.
-  p['legL.hip'][0] = s * amp * 1.1;
-  p['legR.hip'][0] = -s * amp * 1.1;
-  p['legL.knee'][0] = -(0.2 + (1.3 + 0.4 * sprint) * Math.max(0, c));
-  p['legR.knee'][0] = -(0.2 + (1.3 + 0.4 * sprint) * Math.max(0, -c));
-  p['legL.ankle'][0] = -0.35 * Math.max(0, -s) + 0.15 * Math.max(0, c);
-  p['legR.ankle'][0] = -0.35 * Math.max(0, s) + 0.15 * Math.max(0, -c);
+  // Legs: big forward reach (the torso lean shifts the swing forward),
+  // knee folds high during the forward swing, toes push off behind.
+  const legBias = 0.3 + 0.1 * sprint;
+  p['legL.hip'][0] = legBias + s * amp;
+  p['legR.hip'][0] = legBias - s * amp;
+  p['legL.knee'][0] = -(0.3 + (1.5 + 0.4 * sprint) * Math.max(0, c));
+  p['legR.knee'][0] = -(0.3 + (1.5 + 0.4 * sprint) * Math.max(0, -c));
+  p['legL.ankle'][0] = -0.45 * Math.max(0, -s) + 0.2 * Math.max(0, c);
+  p['legR.ankle'][0] = -0.45 * Math.max(0, s) + 0.2 * Math.max(0, -c);
 
-  // Arms swing opposite to the legs, elbows bent and pumping.
-  p['armL.shoulder'] = [-s * amp * 1.3, 0, -0.18];
-  p['armR.shoulder'] = [s * amp * 1.3, 0, 0.18];
-  p['armL.elbow'][0] = 1.25 + 0.3 * -s;
-  p['armR.elbow'][0] = 1.25 + 0.3 * s;
-  p['armL.wrist'][0] = -0.2;
-  p['armR.wrist'][0] = -0.2;
+  // Arms: locked straight back and a little out, trailing behind the body,
+  // with a small flutter from the footfalls.
+  const back = -(0.82 + 0.1 * sprint) + 0.05 * s2;
+  p['armL.shoulder'] = [back + 0.04 * s, 0.25, -0.22];
+  p['armR.shoulder'] = [back - 0.04 * s, -0.25, 0.22];
+  p['armL.elbow'][0] = 0.1;
+  p['armR.elbow'][0] = 0.1;
+  p['armL.wrist'][0] = -0.35; // palms flick up behind
+  p['armR.wrist'][0] = -0.35;
 
-  // Torso leans forward, shoulders twist against the hips, head stays level.
-  const twist = s * 0.22 * amp;
-  p.spine[0] = -(0.2 + 0.22 * sprint);
-  p.chest[1] = twist;
-  p.hips[1] = -twist * 0.6;
-  p.hips[2] = c * 0.05;
-  p.neck[1] = -twist * 0.4;
-  p.neck[0] = 0.14 + 0.14 * sprint; // look ahead despite the lean
-  // Body is highest mid-flight between steps.
-  p.height = -0.03 + 0.05 * Math.abs(s);
+  // Torso pitched hard forward from the hips, head raised to look ahead.
+  p.hips[0] = -0.12 - 0.06 * sprint;
+  p.spine[0] = -(0.62 + 0.14 * sprint);
+  p.chest[0] = -0.05;
+  p.hips[1] = -s * 0.14; // hips rotate with the stride, shoulders stay square
+  p.hips[2] = c * 0.04;
+  p.chest[1] = s * 0.08;
+  p.neck[0] = 0.5 + 0.14 * sprint;
+  p.head[0] = 0.18;
+  // Low, driving stance; highest mid-flight between steps.
+  p.height = -0.09 + 0.05 * Math.abs(s);
   return p;
 }
 
@@ -233,7 +241,7 @@ export function createCharacter(team = 'blue') {
 
       // Lean into turns and strafes.
       pose.spine[2] += THREE.MathUtils.clamp(-right / sprintSpeed, -1, 1) * 0.12 * groundW;
-      if (fwd < -0.5) pose.spine[0] += 0.18 * st.runW; // lean back when backpedaling
+      if (fwd < -0.5) pose.spine[0] += 0.45 * st.runW; // stand taller when backpedaling
 
       // Vertical aim.
       pose.chest[0] += st.pitch * 0.25;
