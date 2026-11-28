@@ -72,9 +72,12 @@ spiky hair, a team-colored jacket and a weapon holstered on the back.
 velocity and grounded state, never the other way round. It blends idle,
 an anime "ninja run" (torso pitched far forward, head up, arms swept
 straight back, long strides with high knees), strafe and backpedal (legs turn toward the movement
-direction while the upper body keeps facing the aim), a tucked rising jump,
-an open falling pose, a landing crouch scaled by impact speed, and a front
-flip on jump-pad launches. Tuning values live in `CHARACTER_CONFIG`.
+direction while the upper body keeps facing the aim), a ninja leap on
+running jumps (torso forward, arms swept back, lead knee up), a knee tuck on
+standing jumps, a front flip on sprint jumps and jump-pad launches, a
+balanced falling pose, and two landings: a quick knee-bend absorb, and a
+three-point hero landing (one knee down, hand on the ground) after big
+drops. Tuning values live in `CHARACTER_CONFIG`.
 
 It is seen from an over-the-shoulder third-person camera
 (`src/player/thirdPersonCamera.js`) that turns 1:1 with the mouse, pulls in

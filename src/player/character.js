@@ -8,16 +8,20 @@ import { createAnimeModel } from './animeModel.js';
 // the single source of truth for movement.
 //
 // Poses are built per state (idle, run, air) and blended with smoothed
-// weights, then landing, aim and flip layers are added on top.
+// weights, then landing, flip and aim layers are applied on top.
 
 export const CHARACTER_CONFIG = {
   strideLength: 2.4, // meters per full run cycle (two steps) at jog speed
   sprintStrideLength: 3.3, // longer strides when sprinting
   turnSpeed: 20, // how fast the body turns to face the aim direction (1/s)
   blendSpeed: 12, // how fast poses blend between states (1/s)
-  landRecover: 5, // how fast the landing crouch recovers (1/s)
-  flipLaunchSpeed: 14, // vertical launch speed (m/s) that triggers a front flip
-  flipDuration: 0.75, // seconds
+  hardLandingSpeed: 11, // fall speed (m/s) at or above which the hero landing plays
+  hardLandingDuration: 0.7, // seconds, three-point landing
+  softLandingDuration: 0.3, // seconds, knee-bend landing
+  flipLaunchSpeed: 14, // vertical launch speed (m/s) that triggers a front flip (jump pads)
+  flipDuration: 0.75, // seconds, jump-pad flip
+  sprintFlipSpeed: 11, // horizontal speed (m/s) at which a jump becomes a ninja flip
+  sprintFlipDuration: 0.55, // seconds, fits inside a normal jump's airtime
 };
 
 const JOINTS = [
@@ -100,40 +104,139 @@ function runPose(phase, sprint) {
   return p;
 }
 
-// Airborne: tucked rising pose blending into an open falling pose.
-function airPose(vy) {
-  const rise = emptyPose();
-  rise['legL.hip'][0] = 1.25;
-  rise['legL.knee'][0] = -1.9;
-  rise['legL.ankle'][0] = -0.3;
-  rise['legR.hip'][0] = -0.3;
-  rise['legR.knee'][0] = -1.0;
-  rise['legR.ankle'][0] = -0.4;
-  rise['armL.shoulder'] = [-0.6, 0, -0.75];
-  rise['armL.elbow'][0] = 0.7;
-  rise['armR.shoulder'] = [0.5, 0, 0.55];
-  rise['armR.elbow'][0] = 1.3;
-  rise.spine[0] = -0.12;
-  rise.neck[0] = 0.1;
+// Airborne poses. Moving jumps use a ninja leap (torso forward, arms swept
+// back, lead knee up, trail leg stretched behind); standing jumps tuck both
+// knees. Both open into a balanced falling pose that reaches for the ground.
+function riseNinja() {
+  const p = emptyPose();
+  p.hips[0] = -0.1;
+  p.spine[0] = -0.55;
+  p.neck[0] = 0.5;
+  p.head[0] = 0.15;
+  p['armL.shoulder'] = [-1.0, 0.25, -0.3];
+  p['armR.shoulder'] = [-1.0, -0.25, 0.3];
+  p['armL.elbow'][0] = 0.1;
+  p['armR.elbow'][0] = 0.1;
+  p['armL.wrist'][0] = -0.35;
+  p['armR.wrist'][0] = -0.35;
+  p['legL.hip'][0] = 1.45;
+  p['legL.knee'][0] = -1.9;
+  p['legL.ankle'][0] = -0.2;
+  p['legR.hip'][0] = -0.55;
+  p['legR.knee'][0] = -0.5;
+  p['legR.ankle'][0] = -0.5;
+  return p;
+}
 
-  const fall = emptyPose();
-  fall['legL.hip'] = [0.55, 0, -0.1];
-  fall['legL.knee'][0] = -0.6;
-  fall['legR.hip'] = [0.1, 0, 0.1];
-  fall['legR.knee'][0] = -0.35;
-  fall['legL.ankle'][0] = -0.25;
-  fall['legR.ankle'][0] = -0.3;
-  fall['armL.shoulder'] = [0.25, 0, -1.15];
-  fall['armR.shoulder'] = [0.25, 0, 1.15];
-  fall['armL.elbow'][0] = 0.35;
-  fall['armR.elbow'][0] = 0.35;
-  fall.spine[0] = 0.04;
+function riseStanding() {
+  const p = emptyPose();
+  p.spine[0] = -0.15;
+  p.neck[0] = 0.15;
+  p['armL.shoulder'] = [0.4, 0, -0.6];
+  p['armR.shoulder'] = [0.4, 0, 0.6];
+  p['armL.elbow'][0] = 1.0;
+  p['armR.elbow'][0] = 1.0;
+  p['legL.hip'][0] = 1.2;
+  p['legL.knee'][0] = -1.9;
+  p['legR.hip'][0] = 1.0;
+  p['legR.knee'][0] = -1.7;
+  p['legL.ankle'][0] = -0.3;
+  p['legR.ankle'][0] = -0.3;
+  return p;
+}
 
+// Tight ball for flips.
+function tuckPose() {
+  const p = emptyPose();
+  p.spine[0] = -0.5;
+  p.chest[0] = -0.2;
+  p.neck[0] = 0.4;
+  p['armL.shoulder'] = [0.9, 0, -0.2];
+  p['armR.shoulder'] = [0.9, 0, 0.2];
+  p['armL.elbow'][0] = 1.4;
+  p['armR.elbow'][0] = 1.4;
+  p['legL.hip'][0] = 1.55;
+  p['legR.hip'][0] = 1.5;
+  p['legL.knee'][0] = -2.2;
+  p['legR.knee'][0] = -2.2;
+  p['legL.ankle'][0] = -0.4;
+  p['legR.ankle'][0] = -0.4;
+  return p;
+}
+
+function fallPose() {
+  const p = emptyPose();
+  p.spine[0] = -0.25;
+  p.neck[0] = 0.3;
+  p['armL.shoulder'] = [-0.5, 0, -1.0];
+  p['armR.shoulder'] = [-0.5, 0, 1.0];
+  p['armL.elbow'][0] = 0.3;
+  p['armR.elbow'][0] = 0.3;
+  p['legL.hip'][0] = 0.45;
+  p['legL.knee'][0] = -0.7;
+  p['legR.hip'][0] = 0.15;
+  p['legR.knee'][0] = -0.5;
+  p['legL.ankle'][0] = -0.2;
+  p['legR.ankle'][0] = -0.2;
+  return p;
+}
+
+// vy: vertical speed, lunge: 0 (standing jump) .. 1 (running jump).
+function airPose(vy, lunge) {
   const out = emptyPose();
-  const t = THREE.MathUtils.clamp((vy + 3) / 8, 0, 1); // 1 = rising
-  blendInto(out, rise, t);
-  blendInto(out, fall, 1 - t);
+  const t = THREE.MathUtils.clamp((vy + 2) / 7, 0, 1); // 1 = rising
+  blendInto(out, riseNinja(), t * lunge);
+  blendInto(out, riseStanding(), t * (1 - lunge));
+  blendInto(out, fallPose(), 1 - t);
   return out;
+}
+
+// Hero landing: deep crouch on one knee, one hand on the ground, the other
+// arm swept back, head up.
+function landHardPose() {
+  const p = emptyPose();
+  p.height = -0.45;
+  p.hips[0] = -0.3;
+  p.spine[0] = -0.45;
+  p.neck[0] = 0.55;
+  p.head[0] = 0.2;
+  p['legL.hip'] = [1.6, 0, -0.15];
+  p['legL.knee'][0] = -2.2;
+  p['legL.ankle'][0] = 0.5;
+  p['legR.hip'] = [0.4, 0, 0.12];
+  p['legR.knee'][0] = -1.95;
+  p['legR.ankle'][0] = -0.4;
+  p['armR.shoulder'] = [0.95, 0, 0.15];
+  p['armR.elbow'][0] = 0.15;
+  p['armR.wrist'][0] = -0.6;
+  p['armL.shoulder'] = [-1.2, 0.2, -0.45];
+  p['armL.elbow'][0] = 0.2;
+  p['armL.wrist'][0] = -0.3;
+  return p;
+}
+
+// Quick absorb: knees bend, arms come forward.
+function landSoftPose() {
+  const p = emptyPose();
+  p.height = -0.16;
+  p.spine[0] = -0.3;
+  p.neck[0] = 0.25;
+  p['legL.hip'][0] = 0.6;
+  p['legR.hip'][0] = 0.6;
+  p['legL.knee'][0] = -1.1;
+  p['legR.knee'][0] = -1.1;
+  p['legL.ankle'][0] = 0.4;
+  p['legR.ankle'][0] = 0.4;
+  p['armL.shoulder'] = [0.2, 0, -0.35];
+  p['armR.shoulder'] = [0.2, 0, 0.35];
+  p['armL.elbow'][0] = 0.5;
+  p['armR.elbow'][0] = 0.5;
+  return p;
+}
+
+function scalePose(p, k) {
+  p.height *= k;
+  for (const j of JOINTS) for (let i = 0; i < 3; i++) p[j][i] *= k;
 }
 
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -157,10 +260,12 @@ export function createCharacter(team = 'blue') {
     airW: 0,
     sprint: 0,
     legYaw: 0,
-    land: 0,
+    land: null, // { hard, t, duration, strength }
     wasGrounded: true,
     airVy: 0,
+    lunge: 0,
     flip: -1,
+    flipDuration: 1,
     pitch: 0,
   };
 
@@ -194,13 +299,29 @@ export function createCharacter(team = 'blue') {
 
       // Takeoff and landing events.
       if (!grounded) st.airVy = velocity.y;
-      if (st.wasGrounded && !grounded && velocity.y > C.flipLaunchSpeed) st.flip = 0;
+      if (st.wasGrounded && !grounded) {
+        st.land = null;
+        st.lunge = THREE.MathUtils.clamp((speed - 2) / 6, 0, 1);
+        if (velocity.y > C.flipLaunchSpeed) {
+          st.flip = 0;
+          st.flipDuration = C.flipDuration;
+        } else if (velocity.y > 3 && speed >= C.sprintFlipSpeed) {
+          st.flip = 0;
+          st.flipDuration = C.sprintFlipDuration;
+        }
+      }
       if (!st.wasGrounded && grounded) {
-        st.land = THREE.MathUtils.clamp(-st.airVy / 16, 0.15, 1);
+        const impact = -st.airVy;
+        const hard = impact >= C.hardLandingSpeed;
+        st.land = {
+          hard,
+          t: 0,
+          duration: hard ? C.hardLandingDuration : C.softLandingDuration,
+          strength: hard ? 1 : THREE.MathUtils.clamp(impact / 10, 0.3, 1),
+        };
         st.flip = -1;
       }
       st.wasGrounded = grounded;
-      st.land = Math.max(0, st.land - C.landRecover * dt * st.land - 0.5 * dt);
 
       // State weights.
       st.sprint = approach(st.sprint, THREE.MathUtils.clamp((speed - 8) / (sprintSpeed - 8), 0, 1), 8, dt);
@@ -217,21 +338,31 @@ export function createCharacter(team = 'blue') {
       const groundW = 1 - st.airW;
       blendInto(pose, idlePose(st.time), groundW * (1 - st.runW));
       blendInto(pose, runPose(st.phase, st.sprint), groundW * st.runW);
-      const air = airPose(st.flip >= 0 ? 6 : st.airVy);
+      // Air: during a flip, curl into a tuck that opens up at the end.
+      const air = airPose(st.airVy, st.lunge);
+      if (st.flip >= 0) {
+        const tuckW = Math.sin(Math.min(1, st.flip * 1.25) * Math.PI) ** 0.5;
+        scalePose(air, 1 - tuckW);
+        blendInto(air, tuckPose(), tuckW);
+      }
       blendInto(pose, air, st.airW);
 
-      // Landing crouch.
-      const L = st.land;
-      pose.height -= 0.2 * L;
-      pose['legL.hip'][0] += 0.7 * L;
-      pose['legR.hip'][0] += 0.7 * L;
-      pose['legL.knee'][0] -= 1.2 * L;
-      pose['legR.knee'][0] -= 1.2 * L;
-      pose['legL.ankle'][0] += 0.45 * L;
-      pose['legR.ankle'][0] += 0.45 * L;
-      pose.spine[0] -= 0.35 * L;
-      pose['armL.shoulder'][2] -= 0.4 * L;
-      pose['armR.shoulder'][2] += 0.4 * L;
+      // Landing: snap into the pose, hold, then ease out. Running out of a
+      // hero landing shortens it so movement never feels stuck.
+      if (st.land) {
+        const L = st.land;
+        L.t += dt / L.duration;
+        if (L.t >= 1) st.land = null;
+        else {
+          const attack = Math.min(1, L.t / 0.08);
+          const hold = L.hard ? 0.35 : 0.2;
+          const release = L.t < hold ? 1 : 1 - (L.t - hold) / (1 - hold);
+          const ease = release * release * (3 - 2 * release);
+          const w = attack * ease * L.strength * (L.hard ? 1 - 0.55 * st.runW : 1);
+          scalePose(pose, 1 - w);
+          blendInto(pose, L.hard ? landHardPose() : landSoftPose(), w);
+        }
+      }
 
       // Lower body follows movement direction; upper body keeps facing the aim.
       const yawW = st.runW * groundW;
@@ -252,7 +383,7 @@ export function createCharacter(team = 'blue') {
 
       // Front flip on big launches (jump pads).
       if (st.flip >= 0) {
-        st.flip += dt / C.flipDuration;
+        st.flip += dt / st.flipDuration;
         if (st.flip >= 1) st.flip = -1;
         else {
           const e = st.flip * st.flip * (3 - 2 * st.flip);
