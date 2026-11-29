@@ -337,81 +337,97 @@ function plantFeet(p) {
 // Keep a foot roughly level with the ground whatever the leg angle.
 const levelFoot = (hipsX, hip, knee) => -(hipsX + hip + knee);
 
-// Fighting guard for the upper body while moving: torso turned side-on with
-// the left shoulder leading, lead hand up at face height, rear fist tucked by
-// the chin, elbows in, chin down and eyes on the target. The guard rides the
-// footwork with a small bob and a little give, but never drops.
+// Light, agile guard for the upper body while moving: loose and ready to
+// slip a hit rather than block it. Shoulders only partly turned, hands up
+// but relaxed (lead fist around chin height out in front, rear fist near the
+// cheek), elbows soft, and the torso weaving gently side to side with the
+// steps so the head never sits still on one line. bob scales the motion.
 function guardUpper(phase, bob) {
   const s = Math.sin(phase);
   const c2 = Math.cos(2 * phase - 0.4); // twice per cycle: once per step
   const sa = Math.sin(phase - ARM_LAG);
+  const weave = Math.sin(phase - 0.6); // side to side, trailing the steps
   return {
-    chest: [0.02 + 0.015 * c2 * bob, -0.38 + 0.05 * sa * bob, 0.015 * s],
-    neck: [0.06 - 0.02 * c2 * bob, 0.3 - 0.03 * sa * bob, -0.02 * s],
-    head: [-0.06, 0.06, 0.01 * s],
-    // Lead hand: forearm angled up, fist at face height in front.
-    'armL.shoulder': [1.12 + 0.06 * sa * bob, -0.25, -0.16],
-    'armL.elbow': 1.75 - 0.08 * sa * bob,
-    'armL.wrist': [-0.15, 0.9, 0.05],
-    // Rear hand: fist by the chin, elbow tucked to protect the ribs.
-    'armR.shoulder': [0.85 - 0.05 * sa * bob, 0.85, 0.1],
-    'armR.elbow': 2.25 + 0.06 * sa * bob,
-    'armR.wrist': [-0.2, -0.9, -0.1],
+    spineZ: 0.07 * weave * bob,
+    chest: [0.02 + 0.02 * c2 * bob, -0.24 + 0.08 * sa * bob, 0.04 * weave * bob],
+    neck: [0.05 - 0.025 * c2 * bob, 0.18 - 0.05 * sa * bob, -0.03 * weave * bob],
+    head: [-0.03, 0.04, -0.02 * weave * bob],
+    // Lead hand: out in front around chin height, ready to jab or parry.
+    'armL.shoulder': [0.95 + 0.1 * sa * bob, -0.3, -0.22 - 0.04 * weave * bob],
+    'armL.elbow': 1.55 - 0.12 * sa * bob,
+    'armL.wrist': [-0.1 + 0.08 * c2 * bob, 0.8, 0.05],
+    // Rear hand: near the cheek, elbow relaxed, not clamped to the ribs.
+    'armR.shoulder': [0.8 - 0.08 * sa * bob, 0.7, 0.16 + 0.04 * weave * bob],
+    'armR.elbow': 2.05 + 0.1 * sa * bob,
+    'armR.wrist': [-0.15 - 0.08 * c2 * bob, -0.8, -0.1],
   };
 }
 
-// Combat stance walk (slow walk): knees bent and sunk into the stance, feet
-// staying shoulder-width apart and never crossing, compact steps that place
-// the ball of the foot first, hips quiet, guard up.
+function withGuard(base, phase, bob) {
+  const { spineZ, ...upper } = guardUpper(phase, bob);
+  for (const [k, v] of Object.entries(upper)) base[k] = Array.isArray(v) ? v : [v, 0, 0];
+  base.spine = [base.spine[0], base.spine[1], base.spine[2] + spineZ];
+  return base;
+}
+
+// Springy step height: the body rises off each push like a boxer's bounce.
+const spring = (phase, amount) => amount * Math.abs(Math.sin(phase)) ** 0.7;
+
+// Light stance walk (slow walk): up on the balls of the feet, knees soft and
+// springy, feet staying apart and never crossing, quick short steps with a
+// little bounce on each one, loose guard and a gentle weave.
 export function walkPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   const ls = legCurve(phase);
-  const hipsX = -0.06;
+  const hipsX = -0.05;
   const lift = (x) => Math.max(0, Math.cos(phase - 0.15 + x)) ** 1.5;
-  const hipL = 0.3 + 0.36 * ls;
-  const hipR = 0.3 - 0.36 * ls;
-  const kneeL = -(0.55 + 0.55 * lift(0));
-  const kneeR = -(0.55 + 0.55 * lift(Math.PI));
-  return plantFeet(P({
-    hips: [hipsX, -0.05 * s - 0.12, 0.03 * c], // hips turned a little with the stance
-    spine: [-0.16 + 0.008 * Math.cos(2 * phase), 0.02 * s, -0.02 * Math.cos(phase - 0.3)],
-    ...guardUpper(phase, 1),
-    'legL.hip': [hipL, 0.12, -0.12],
-    'legR.hip': [hipR, -0.05, 0.11],
+  const hipL = 0.26 + 0.32 * ls;
+  const hipR = 0.26 - 0.32 * ls;
+  const kneeL = -(0.45 + 0.6 * lift(0));
+  const kneeR = -(0.45 + 0.6 * lift(Math.PI));
+  const p = plantFeet(P({
+    hips: [hipsX, -0.05 * s - 0.08, 0.04 * c],
+    spine: [-0.14 + 0.01 * Math.cos(2 * phase), 0.02 * s, -0.02 * Math.cos(phase - 0.3)],
+    'legL.hip': [hipL, 0.1, -0.12],
+    'legR.hip': [hipR, -0.04, 0.11],
     'legL.knee': kneeL,
     'legR.knee': kneeR,
-    'legL.ankle': levelFoot(hipsX, hipL, kneeL) - 0.25 * lift(0),
-    'legR.ankle': levelFoot(hipsX, hipR, kneeR) - 0.25 * lift(Math.PI),
+    // Heels up: the weight stays on the balls of the feet.
+    'legL.ankle': levelFoot(hipsX, hipL, kneeL) - 0.32 - 0.2 * lift(0),
+    'legR.ankle': levelFoot(hipsX, hipR, kneeR) - 0.32 - 0.2 * lift(Math.PI),
   }));
+  withGuard(p, phase, 1);
+  p.height += 0.03 + spring(phase, 0.035); // raised heels, then the bounce
+  return p;
 }
 
-// Combat advance (normal WASD speed): the same guard carried at speed, with
-// quick, low, driving steps on bent knees and the body tipped into the
-// movement; the guard bobs with the footwork but stays up.
+// Light combat advance (normal WASD speed): fast, springy steps on the balls
+// of the feet, body tipped into the movement, loose guard bobbing and weaving
+// with the footwork.
 export function jogPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   const ls = legCurve(phase);
-  const hipsX = -0.12;
+  const hipsX = -0.1;
   const fold = (x) => Math.max(0, Math.cos(phase - 0.2 + x)) ** 1.3;
-  const hipL = 0.38 + 0.66 * ls;
-  const hipR = 0.38 - 0.66 * ls;
-  const kneeL = -(0.5 + 1.2 * fold(0));
-  const kneeR = -(0.5 + 1.2 * fold(Math.PI));
+  const hipL = 0.34 + 0.62 * ls;
+  const hipR = 0.34 - 0.62 * ls;
+  const kneeL = -(0.4 + 1.25 * fold(0));
+  const kneeR = -(0.4 + 1.25 * fold(Math.PI));
   const p = plantFeet(P({
-    hips: [hipsX, -0.08 * s - 0.1, 0.035 * c],
-    spine: [-0.3 + 0.015 * Math.cos(2 * phase - 0.3), 0.02 * s, -0.025 * Math.cos(phase - 0.35)],
-    ...guardUpper(phase, 1.8),
-    'legL.hip': [hipL, 0.08, -0.08],
+    hips: [hipsX, -0.08 * s - 0.07, 0.035 * c],
+    spine: [-0.26 + 0.015 * Math.cos(2 * phase - 0.3), 0.02 * s, -0.025 * Math.cos(phase - 0.35)],
+    'legL.hip': [hipL, 0.07, -0.08],
     'legR.hip': [hipR, -0.03, 0.07],
     'legL.knee': kneeL,
     'legR.knee': kneeR,
-    'legL.ankle': 0.6 * levelFoot(hipsX, hipL, kneeL) - 0.35 * Math.max(0, -s),
-    'legR.ankle': 0.6 * levelFoot(hipsX, hipR, kneeR) - 0.35 * Math.max(0, s),
+    'legL.ankle': 0.6 * levelFoot(hipsX, hipL, kneeL) - 0.3 - 0.3 * Math.max(0, -s),
+    'legR.ankle': 0.6 * levelFoot(hipsX, hipR, kneeR) - 0.3 - 0.3 * Math.max(0, s),
   }));
-  p.neck[0] += 0.22; // lift the eyes against the forward lean
-  p.height += 0.012 * Math.abs(s) ** 0.8;
+  withGuard(p, phase, 1.6);
+  p.neck[0] += 0.2; // lift the eyes against the forward lean
+  p.height += 0.03 + spring(phase, 0.05);
   return p;
 }
 

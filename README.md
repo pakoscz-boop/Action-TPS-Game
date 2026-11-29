@@ -89,12 +89,13 @@ character gets soft studio reflections of its own (set up in `src/main.js`).
 `src/player/character.js` animates it procedurally from the player's
 velocity, grounded state and movement events, never the other way round:
 
-- Gaits blend by speed. Walking and normal WASD movement use a combat
-  stance: torso turned side-on, lead fist up at face height, rear fist by the
-  chin, knees bent and feet apart. The slow walk takes compact stance steps;
-  normal speed is a quick, low combat advance where the guard bobs with the
-  footwork but stays up. Sprinting is the anime ninja run. The stance foot is
-  kept planted by lowering the hips to match the bent knees.
+- Gaits blend by speed. Walking and normal WASD movement use a light, agile
+  fighting stance built for dodging: up on the balls of the feet with a
+  springy bounce on every step, quick short steps with the feet apart, a loose
+  guard (lead fist out at chin height, rear fist by the cheek, relaxed fists)
+  and the upper body weaving side to side. Normal speed is a faster, springier
+  version tipped into the movement. Sprinting is the anime ninja run. The
+  stance foot is kept planted by lowering the hips to match the bent knees.
 - Body language: legs turn toward the movement direction while the upper body
   keeps facing the aim, the body leans into acceleration, rocks back when
   stopping and banks into turns.
