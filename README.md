@@ -79,9 +79,12 @@ tuning value is in `src/movement/movementConfig.js`.
 
 ## Player and camera
 
-The player is a cel-shaded anime-style humanoid built from smooth rounded shapes
-(`src/player/animeModel.js`): toon shading with ink outlines, a painted face,
-spiky hair, a team-colored jacket and a weapon holstered on the back.
+The player is an anime-style humanoid built from smooth, seamless shapes
+(`src/player/animeModel.js`): tapered limbs with soft muscle swells, a single
+sculpted head with a jaw and chin, soft physically based skin with a warm
+sheen, fabric-sheen clothing, a painted face, spiky hair, a team-colored
+jacket and a weapon holstered on the back. There are no outlines; the
+character gets soft studio reflections of its own (set up in `src/main.js`).
 
 `src/player/character.js` animates it procedurally from the player's
 velocity, grounded state and movement events, never the other way round:

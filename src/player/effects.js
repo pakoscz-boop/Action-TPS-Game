@@ -126,11 +126,13 @@ class Ribbon {
 
 // Two scarf tails trailing from the back of the neck.
 export class Scarf {
-  constructor(anchorObject, teamColor, gradientMap) {
+  constructor(anchorObject, teamColor) {
     this.anchorObject = anchorObject;
-    const material = new THREE.MeshToonMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       map: scarfTexture(teamColor),
-      gradientMap,
+      roughness: 0.85,
+      sheen: 0.6,
+      sheenRoughness: 0.7,
       side: THREE.DoubleSide,
     });
     this.tails = [

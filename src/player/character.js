@@ -107,7 +107,7 @@ export function createCharacter(team = 'blue') {
   const hands = [new HandPhysics(J.armL.hand, -1, J.armL.wrist), new HandPhysics(J.armR.hand, 1, J.armR.wrist)];
 
   const effects = new THREE.Group();
-  const scarf = new Scarf(J.scarfAnchor, teamColor, model.mats.skin.gradientMap);
+  const scarf = new Scarf(J.scarfAnchor, teamColor);
   const dust = new Dust();
   effects.add(scarf.group, dust.group);
 
@@ -149,6 +149,7 @@ export function createCharacter(team = 'blue') {
   return {
     object: model.root,
     joints: J, // for debugging and tools
+    mats: model.mats,
     effects, // world-space extras (scarf, dust); add to the scene
 
     update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, events = [] }) {

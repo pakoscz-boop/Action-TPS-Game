@@ -3,6 +3,7 @@ import { arenaLayout } from './map/arenaLayout.js';
 import { buildArena } from './map/buildArena.js';
 import { Explorer } from './controls/explorer.js';
 import { createCharacter } from './player/character.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
@@ -63,6 +64,19 @@ const explorer = new Explorer(camera, renderer.domElement, arena, () => {
 
 const character = createCharacter('blue');
 scene.add(character.object);
+// Soft studio reflections on the character only, so skin, hair and cloth
+// read as smooth, rounded surfaces instead of flat shapes.
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  const intensity = { skin: 0.55, hair: 0.6, hairShade: 0.6, boots: 0.8, gloves: 0.7 };
+  for (const [name, m] of Object.entries(character.mats)) {
+    if (!m.isMeshStandardMaterial) continue;
+    m.envMap = envMap;
+    m.envMapIntensity = intensity[name] ?? 0.45;
+  }
+}
 scene.add(character.effects);
 const tpsCamera = new ThirdPersonCamera(camera, arena.walkables);
 explorer.onTeleport = () => tpsCamera.snap();
