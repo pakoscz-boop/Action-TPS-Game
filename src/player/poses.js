@@ -458,6 +458,42 @@ export const VAULT_CLIP = [
 
 // Mantle: reach for the ledge, push down on it with the knee driving up,
 // then step through and rise.
+// Wall kick: the body meets the wall facing it with one foot planted high on
+// the wall, sinks into the plant (knee coils, arms wind back), then the
+// planted leg drives out straight and the arms whip up as it springs off,
+// turning into a new jump with the other knee driving up. The animator holds
+// the body against the wall for the plant and turns it to face the new
+// direction on push-off.
+export const WALL_KICK_CLIP = [
+  [0, P({
+    hips: 0.05, spine: 0.12, neck: 0.25,
+    'armL.shoulder': [1.3, 0, -0.35], 'armR.shoulder': [1.1, 0, 0.35], 'armL.elbow': 0.6, 'armR.elbow': 0.7,
+    'legR.hip': [1.35, 0, 0.1], 'legR.knee': -1.6, 'legR.ankle': 0.3,
+    'legL.hip': 0.35, 'legL.knee': -0.9, 'legL.ankle': -0.3,
+  })],
+  [0.22, P({
+    hips: 0.1, spine: 0.22, chest: 0.05, neck: 0.2,
+    'armL.shoulder': [-0.55, 0, -0.45], 'armR.shoulder': [-0.7, 0, 0.45], 'armL.elbow': 1.0, 'armR.elbow': 1.1,
+    'legR.hip': [1.55, 0, 0.12], 'legR.knee': -2.05, 'legR.ankle': 0.4,
+    'legL.hip': 0.55, 'legL.knee': -1.3, 'legL.ankle': -0.2,
+    height: 0.06,
+  })],
+  [0.42, P({
+    hips: -0.05, spine: -0.1, neck: 0.35,
+    'armL.shoulder': [2.5, 0, -0.35], 'armR.shoulder': [2.3, 0, 0.4], 'armL.elbow': 0.35, 'armR.elbow': 0.4,
+    'legR.hip': [0.5, 0, 0.05], 'legR.knee': -0.15, 'legR.ankle': -0.55,
+    'legL.hip': 1.1, 'legL.knee': -1.5,
+    height: 0.04,
+  })],
+  [0.7, P({
+    spine: -0.25, neck: 0.4,
+    'armL.shoulder': [1.0, 0, -0.5], 'armR.shoulder': [0.3, 0, 0.55], 'armL.elbow': 0.8, 'armR.elbow': 0.5,
+    'legL.hip': 1.25, 'legL.knee': -1.7, 'legL.ankle': -0.2,
+    'legR.hip': -0.25, 'legR.knee': -0.7, 'legR.ankle': -0.4,
+  })],
+  [1, emptyPose()],
+];
+
 export const MANTLE_CLIP = [
   [0, P({
     spine: -0.05, neck: 0.5,

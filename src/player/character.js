@@ -6,7 +6,7 @@ import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './h
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
   idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
-  VAULT_CLIP, MANTLE_CLIP,
+  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP,
 } from './poses.js';
 
 // Player character: the anime model plus a procedural animator. Animation is
@@ -47,7 +47,8 @@ export const CHARACTER_CONFIG = {
   flipDuration: 0.75,
   sprintFlipSpeed: 11, // jumps at this horizontal speed become a front flip
   sprintFlipDuration: 0.55,
-  wallJumpFlipDuration: 0.5,
+  wallKickDuration: 0.5, // plant on the wall, coil, kick off
+  wallKickHold: [0.12, 0.24], // body stays at the wall until the first time (s), caught up by the second
   vaultDuration: 0.5,
   mantleDuration: 0.6,
   climbCycleLength: 1.3,
@@ -56,6 +57,7 @@ export const CHARACTER_CONFIG = {
 };
 
 const C = CHARACTER_CONFIG;
+const tmpDust = new THREE.Vector3();
 
 function gaitWeights(speed) {
   if (speed <= C.walkSpeed) return { walk: 1, jog: 0, sprint: 0 };
@@ -141,6 +143,7 @@ export function createCharacter(team = 'blue') {
     hairVel: new THREE.Vector2(),
     blinkIn: 3,
     blinkLeft: 0,
+    wallHold: null, // { anchor, t } while the body is planted on the wall
     inF: { x: 0, v: 0 }, // forward/back follow-through
     inR: { x: 0, v: 0 }, // sideways follow-through (strafing, turning)
     inU: { x: 0, v: 0 }, // vertical follow-through (landings, take-offs)
@@ -155,10 +158,22 @@ export function createCharacter(team = 'blue') {
     update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, events = [] }) {
       st.time += dt;
       model.root.position.copy(position);
+      // Wall kick: keep the body at the wall for the plant, then let it
+      // spring out to where the physics already is.
+      if (st.wallHold) {
+        const H = st.wallHold;
+        H.t += dt;
+        const [hold, release] = C.wallKickHold;
+        if (H.t >= release) st.wallHold = null;
+        else {
+          const u = H.t <= hold ? 0 : (H.t - hold) / (release - hold);
+          model.root.position.lerpVectors(H.anchor, position, u * u * (3 - 2 * u));
+        }
+      }
 
       // Facing: the aim, except while climbing or mid-parkour (face the obstacle).
       st.climbW = approach(st.climbW, climbing ? 1 : 0, 16, dt);
-      const faceWall = (climbing || st.clip) && wallNormal;
+      const faceWall = (climbing || (st.clip && (st.clip.faceUntil === undefined || st.clip.t < st.clip.faceUntil))) && wallNormal;
       const faceYaw = faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : yaw;
       const prevFacing = st.facing;
       st.facing += wrapAngle(faceYaw - st.facing) * Math.min(1, C.turnSpeed * dt);
@@ -200,11 +215,15 @@ export function createCharacter(team = 'blue') {
           st.land = null;
           dust.emit(position, 6, 1.6, 0.5, 0.3);
         } else if (e === 'wallJump') {
-          st.flip = 0;
-          st.flipDuration = C.wallJumpFlipDuration;
-          st.flipDir = -1;
+          st.vaultSide = -st.vaultSide; // alternate the kicking leg
+          st.clip = { keys: WALL_KICK_CLIP, t: 0, duration: C.wallKickDuration, mirror: st.vaultSide < 0, faceUntil: 0.36, snap: true };
+          st.flip = -1;
           st.land = null;
-          st.clip = null;
+          st.lunge = 0.6;
+          // Snap to face the wall for the plant.
+          if (wallNormal) st.facing = Math.atan2(wallNormal.x, wallNormal.z);
+          st.wallHold = { anchor: position.clone(), t: 0 };
+          if (wallNormal) dust.emit(tmpDust.copy(position).addScaledVector(wallNormal, -0.35).setY(position.y + 0.6), 6, 1.2, 0.4, 0.2);
         }
       }
       if (st.wasGrounded && !grounded && !st.clip) {
@@ -365,7 +384,7 @@ export function createCharacter(team = 'blue') {
         else {
           let clipPose = sampleClip(K.keys, K.t);
           if (K.mirror) clipPose = mirrorPose(clipPose);
-          const w = Math.min(1, K.t / 0.08) * (K.t < 0.72 ? 1 : 1 - (K.t - 0.72) / 0.28);
+          const w = (K.snap ? 1 : Math.min(1, K.t / 0.08)) * (K.t < 0.72 ? 1 : 1 - (K.t - 0.72) / 0.28);
           scalePose(pose, 1 - w);
           blendInto(pose, clipPose, w);
           clipW = w;
@@ -378,7 +397,7 @@ export function createCharacter(team = 'blue') {
 
       // Ease every joint toward the target so transitions never snap.
       // During a parkour clip everything tracks tightly so hands land on cover.
-      const clipTight = st.clip ? 1.6 : 1;
+      const clipTight = st.clip ? (st.clip.snap && st.clip.t < 0.3 ? 3 : 1.6) : 1;
       for (const name of JOINTS) {
         const k = 1 - Math.exp(-smoothingRate[name] * clipTight * dt);
         const s = smoothed[name];

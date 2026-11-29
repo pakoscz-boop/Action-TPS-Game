@@ -19,7 +19,7 @@ export class MovementController {
     this.velocity = new THREE.Vector3();
     this.grounded = false;
     this.climbing = false;
-    this.wallNormal = new THREE.Vector3(); // valid while climbing
+    this.wallNormal = new THREE.Vector3(); // valid while climbing and right after a wall jump
     this.climbTime = 0; // seconds used on the current wall
     this.lastWall = null; // the collider last climbed or kicked off
     this.regrab = 0;
@@ -145,6 +145,7 @@ export class MovementController {
     this.climbing = false;
     this.lastWall = wall.collider;
     this.regrab = C.wall.regrabDelay;
+    this.wallNormal.copy(wall.normal); // the animator plants the kick on this wall
     this.events.push('wallJump');
   }
 

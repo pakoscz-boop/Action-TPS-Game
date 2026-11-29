@@ -101,8 +101,12 @@ velocity, grounded state and movement events, never the other way round:
   stopping and banks into turns.
 - Jumps (ninja leap, knee tuck, front flips), falling, landings (knee-bend
   absorb, three-point hero landing), and parkour clips: a one-handed speed
-  vault that alternates sides, and a pull-up mantle with the knee driving
-  onto the ledge.
+  vault that alternates sides, a pull-up mantle with the knee driving
+  onto the ledge, and a wall kick: the body meets the wall facing it, plants a
+  foot high on the wall and coils (held at the wall for the plant), then the
+  leg drives straight and the arms whip up as it springs off, turning to face
+  the new direction with the other knee driving up. The kicking leg
+  alternates on wall-jump chains.
 - Organic, not robotic: arms trail the legs, elbows trail the shoulders and
   hands trail the elbows (overlapping action); arms cross the body and
   forearms twist as they swing; legs swing forward faster than they push back;
