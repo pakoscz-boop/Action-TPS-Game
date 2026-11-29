@@ -337,84 +337,81 @@ function plantFeet(p) {
 // Keep a foot roughly level with the ground whatever the leg angle.
 const levelFoot = (hipsX, hip, knee) => -(hipsX + hip + knee);
 
-// Ninja creep (slow walk): sunk low on bent knees, soft rolling steps that
-// lift the knee and place the toes first, torso tipped forward, both arms
-// held a little out in front with knife hands ready, head steady and alert.
+// Fighting guard for the upper body while moving: torso turned side-on with
+// the left shoulder leading, lead hand up at face height, rear fist tucked by
+// the chin, elbows in, chin down and eyes on the target. The guard rides the
+// footwork with a small bob and a little give, but never drops.
+function guardUpper(phase, bob) {
+  const s = Math.sin(phase);
+  const c2 = Math.cos(2 * phase - 0.4); // twice per cycle: once per step
+  const sa = Math.sin(phase - ARM_LAG);
+  return {
+    chest: [0.02 + 0.015 * c2 * bob, -0.38 + 0.05 * sa * bob, 0.015 * s],
+    neck: [0.06 - 0.02 * c2 * bob, 0.3 - 0.03 * sa * bob, -0.02 * s],
+    head: [-0.06, 0.06, 0.01 * s],
+    // Lead hand: forearm angled up, fist at face height in front.
+    'armL.shoulder': [1.12 + 0.06 * sa * bob, -0.25, -0.16],
+    'armL.elbow': 1.75 - 0.08 * sa * bob,
+    'armL.wrist': [-0.15, 0.9, 0.05],
+    // Rear hand: fist by the chin, elbow tucked to protect the ribs.
+    'armR.shoulder': [0.85 - 0.05 * sa * bob, 0.85, 0.1],
+    'armR.elbow': 2.25 + 0.06 * sa * bob,
+    'armR.wrist': [-0.2, -0.9, -0.1],
+  };
+}
+
+// Combat stance walk (slow walk): knees bent and sunk into the stance, feet
+// staying shoulder-width apart and never crossing, compact steps that place
+// the ball of the foot first, hips quiet, guard up.
 export function walkPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   const ls = legCurve(phase);
-  const sa = Math.sin(phase - ARM_LAG);
-  const se = Math.sin(phase - ELBOW_LAG);
-  const hipsX = -0.1;
-  const lift = (x) => Math.max(0, Math.cos(phase - 0.15 + x)) ** 1.4;
-  const hipL = 0.42 + 0.42 * ls;
-  const hipR = 0.42 - 0.42 * ls;
-  const kneeL = -(0.72 + 0.75 * lift(0));
-  const kneeR = -(0.72 + 0.75 * lift(Math.PI));
+  const hipsX = -0.06;
+  const lift = (x) => Math.max(0, Math.cos(phase - 0.15 + x)) ** 1.5;
+  const hipL = 0.3 + 0.36 * ls;
+  const hipR = 0.3 - 0.36 * ls;
+  const kneeL = -(0.55 + 0.55 * lift(0));
+  const kneeR = -(0.55 + 0.55 * lift(Math.PI));
   return plantFeet(P({
-    hips: [hipsX, -0.07 * s, 0.045 * c],
-    spine: [-0.4 + 0.01 * Math.cos(2 * phase), 0.02 * s, -0.025 * Math.cos(phase - 0.3)],
-    chest: [-0.02, 0.1 * Math.sin(phase - 0.12), 0.012 * c],
-    neck: [0.4, -0.05 * s, -0.02 * c],
-    head: [0.08, -0.025 * s, 0.01 * c],
-    'legL.hip': [hipL, 0.05, -0.08],
-    'legR.hip': [hipR, -0.05, 0.08],
+    hips: [hipsX, -0.05 * s - 0.12, 0.03 * c], // hips turned a little with the stance
+    spine: [-0.16 + 0.008 * Math.cos(2 * phase), 0.02 * s, -0.02 * Math.cos(phase - 0.3)],
+    ...guardUpper(phase, 1),
+    'legL.hip': [hipL, 0.12, -0.12],
+    'legR.hip': [hipR, -0.05, 0.11],
     'legL.knee': kneeL,
     'legR.knee': kneeR,
-    // Toes reach down as the foot swings in, then the foot rolls flat.
-    'legL.ankle': levelFoot(hipsX, hipL, kneeL) - 0.35 * lift(0),
-    'legR.ankle': levelFoot(hipsX, hipR, kneeR) - 0.35 * lift(Math.PI),
-    'armL.shoulder': [0.42 - 0.12 * sa, -0.2, -0.3],
-    'armR.shoulder': [0.34 + 0.12 * RIGHT_ARM * sa, 0.2, 0.28],
-    'armL.elbow': 1.05 + 0.12 * Math.max(0, -se),
-    'armR.elbow': 0.95 + 0.12 * Math.max(0, se),
-    'armL.wrist': [0.12, 0.55, 0.1],
-    'armR.wrist': [0.1, -0.55, -0.1],
+    'legL.ankle': levelFoot(hipsX, hipL, kneeL) - 0.25 * lift(0),
+    'legR.ankle': levelFoot(hipsX, hipR, kneeR) - 0.25 * lift(Math.PI),
   }));
 }
 
-// Ninja dash (normal run speed): low and gliding rather than bouncing, torso
-// driven forward, long sweeping strides with the knees staying bent, the
-// lead (left) arm guarding across the front with a knife hand and the right
-// arm swept back behind the body. Asymmetric on purpose: it reads as a
-// fighting stance in motion, not a jog.
+// Combat advance (normal WASD speed): the same guard carried at speed, with
+// quick, low, driving steps on bent knees and the body tipped into the
+// movement; the guard bobs with the footwork but stays up.
 export function jogPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
   const ls = legCurve(phase);
-  const sa = Math.sin(phase - ARM_LAG * 0.8);
-  const se = Math.sin(phase - ELBOW_LAG * 0.8);
-  const sh = Math.sin(phase - HAND_LAG * 0.8);
-  const hipsX = -0.16;
+  const hipsX = -0.12;
   const fold = (x) => Math.max(0, Math.cos(phase - 0.2 + x)) ** 1.3;
-  const hipL = 0.42 + 0.82 * ls;
-  const hipR = 0.42 - 0.82 * ls;
-  const kneeL = -(0.45 + 1.35 * fold(0));
-  const kneeR = -(0.45 + 1.35 * fold(Math.PI));
+  const hipL = 0.38 + 0.66 * ls;
+  const hipR = 0.38 - 0.66 * ls;
+  const kneeL = -(0.5 + 1.2 * fold(0));
+  const kneeR = -(0.5 + 1.2 * fold(Math.PI));
   const p = plantFeet(P({
-    hips: [hipsX, -0.11 * s, 0.04 * c],
-    spine: [-0.44 + 0.015 * Math.cos(2 * phase - 0.3), 0.025 * s, -0.03 * Math.cos(phase - 0.35)],
-    chest: [-0.06, -0.12 + 0.1 * Math.sin(phase - 0.1), 0.02 * c], // shoulders turned a little, guard side forward
-    neck: [0.5 - 0.02 * Math.cos(2 * phase - 0.3), 0.08 - 0.06 * s, -0.02 * c],
-    head: [0.14, 0.03 - 0.03 * s, 0.012 * c],
-    'legL.hip': [hipL, 0.04 * s, -0.05],
-    'legR.hip': [hipR, 0.04 * s, 0.05],
+    hips: [hipsX, -0.08 * s - 0.1, 0.035 * c],
+    spine: [-0.3 + 0.015 * Math.cos(2 * phase - 0.3), 0.02 * s, -0.025 * Math.cos(phase - 0.35)],
+    ...guardUpper(phase, 1.8),
+    'legL.hip': [hipL, 0.08, -0.08],
+    'legR.hip': [hipR, -0.03, 0.07],
     'legL.knee': kneeL,
     'legR.knee': kneeR,
-    // Flat, skimming feet with a toe push-off behind.
     'legL.ankle': 0.6 * levelFoot(hipsX, hipL, kneeL) - 0.35 * Math.max(0, -s),
     'legR.ankle': 0.6 * levelFoot(hipsX, hipR, kneeR) - 0.35 * Math.max(0, s),
-    // Guard arm: forearm across the front, knife hand at chest height.
-    'armL.shoulder': [1.05 - 0.1 * sa, -0.5, -0.3 - 0.04 * sh],
-    'armL.elbow': 1.35 + 0.1 * -se,
-    'armL.wrist': [0.1 + 0.08 * sh, 0.5, 0.2],
-    // Trailing arm: swept back and out, hand flat behind.
-    'armR.shoulder': [-0.95 + 0.1 * RIGHT_ARM * sa, -0.15, 0.32 + 0.04 * sh],
-    'armR.elbow': 0.18 + 0.08 * Math.max(0, se),
-    'armR.wrist': [-0.35 - 0.1 * sh, -0.2, 0],
   }));
-  p.height += 0.012 * Math.abs(s) ** 0.8; // the faintest float between steps
+  p.neck[0] += 0.22; // lift the eyes against the forward lean
+  p.height += 0.012 * Math.abs(s) ** 0.8;
   return p;
 }
 

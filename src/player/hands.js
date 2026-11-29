@@ -26,7 +26,8 @@ export const HAND_CONFIG = {
 // Hand shapes: curl (0 open, 1 fist), spread (0..1), thumb (0 open, 1 folded).
 export const HAND_SHAPES = {
   relaxed: { curl: 0.32, spread: 0.08, thumb: 0.25 },
-  fist: { curl: 0.72, spread: 0, thumb: 0.8 }, // jogging: loose fist
+  fist: { curl: 0.72, spread: 0, thumb: 0.8 }, // loose fist
+  guard: { curl: 0.98, spread: 0, thumb: 0.95 }, // tight fighting fist
   knife: { curl: 0.1, spread: 0, thumb: 0.45 }, // ninja knife hand: fingers straight and together
   blade: { curl: 0.05, spread: 0.12, thumb: 0.08 }, // ninja run: flat hands trailing
   open: { curl: 0.06, spread: 0.4, thumb: 0.12 }, // reaching, planting, balancing
