@@ -11,7 +11,9 @@ export const MOVEMENT_CONFIG = {
     walkSpeed: 3.6, // while holding the walk key
     speed: 8,
     sprintSpeed: 13,
-    accel: 14, // how fast speed approaches the target on the ground (1/s)
+    accel: 14, // how fast speed approaches the target while you hold a direction (1/s)
+    decel: 11, // how fast you stop after releasing the keys (1/s)
+    momentumDecay: 4.5, // how fast speed above the run target (after a dash or landing) bleeds off (1/s)
   },
   air: {
     accel: 2.5, // air steering strength; adds speed along your input only, never brakes
@@ -40,6 +42,18 @@ export const MOVEMENT_CONFIG = {
     sameWallDelay: 0.4, // s before the same surface can be kicked again; other walls are free (chains)
     airControl: 1.5, // air steering multiplier right after a kick (steering back into the wall is ignored)
     airControlTime: 0.4, // s that window lasts
+  },
+  // Dash: a short, fast burst in the input direction (or forward with no
+  // input), on the ground or once in the air. Q, or double-tap a direction.
+  dash: {
+    speed: 19, // m/s during the burst
+    duration: 0.17, // s
+    exitSpeed: 11, // m/s kept in the dash direction afterward (momentum)
+    cooldown: 0.45, // s from the start of one dash to the next
+    airDashes: 1, // per airtime; landing or a wall kick restores them
+    airLift: 1.2, // m/s upward set by an air dash (gravity is paused during the burst)
+    doubleTapWindow: 0.24, // s between taps of the same direction key
+    jumpCancel: true, // jumping mid-dash cancels it and keeps the speed
   },
   parkour: {
     // Vault: run into low, thin cover to hop over it without losing speed.

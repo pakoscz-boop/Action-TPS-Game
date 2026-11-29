@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { TEAM_COLORS } from '../map/buildArena.js';
 import { createAnimeModel } from './animeModel.js';
-import { Scarf, Dust } from './effects.js';
+import { CoatCloth, Dust, DashTrail } from './effects.js';
 import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './hands.js';
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
   idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
-  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP,
+  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP, DASH_CLIP, BACKDASH_CLIP,
 } from './poses.js';
 
 // Player character: the anime model plus a procedural animator. Animation is
@@ -16,7 +16,7 @@ import {
 // Each frame: pick and blend base poses (idle, walk, jog, sprint, air),
 // layer one-shot clips on top (vault, mantle, landings, flips), add body
 // language from acceleration and turning, then ease every joint toward the
-// result so nothing snaps. Secondary motion (scarf, hair, blinking) and dust
+// result so nothing snaps. Secondary motion (coat cloth, hair layers, blinking) and dust
 // puffs run last.
 
 export const CHARACTER_CONFIG = {
@@ -51,6 +51,9 @@ export const CHARACTER_CONFIG = {
   wallKickHold: [0.09, 0.17], // from contact: body shown at the wall until the first time (s), caught up by the second
   jumpPushDuration: 0.42, // crouch, leg drive, knee bounce
   jumpPushHold: [0.07, 0.14], // feet stay on the ground for the push, then the body catches up
+  dashClipDuration: 0.4, // load, burst, skim, catch (the burst itself is movement.dash.duration)
+  backDashAngle: 2.1, // rad from the aim: dashes further back than this keep facing the aim and hop backward
+  wallReach: 0.85, // how far the near arm reaches toward a wall you are airborne beside (0 = off)
   vaultDuration: 0.5,
   mantleDuration: 0.6,
   climbCycleLength: 1.3,
@@ -60,6 +63,35 @@ export const CHARACTER_CONFIG = {
 
 const C = CHARACTER_CONFIG;
 const tmpDust = new THREE.Vector3();
+const tmpQ = new THREE.Quaternion();
+const tmpG = new THREE.Vector3();
+const SLEEVE_AXIS = new THREE.Vector3(0, -1, 0);
+
+// Wide sleeves swing toward gravity: a damped spring on the sleeve pivot
+// chasing part of the angle between the forearm and straight down.
+function updateSleeve(s, dt) {
+  s.node.parent.getWorldQuaternion(tmpQ).invert();
+  tmpG.set(0, -1, 0).applyQuaternion(tmpQ); // gravity in forearm space
+  const ax = Math.atan2(-tmpG.z, -tmpG.y); // tilt about local X toward gravity
+  const az = Math.atan2(tmpG.x, -tmpG.y);
+  // Partial and limited, so the sleeve sways without folding into the arm.
+  let tx = ax * 0.35;
+  let tz = az * 0.35;
+  const mag = Math.hypot(tx, tz);
+  if (mag > 0.45) {
+    tx *= 0.45 / mag;
+    tz *= 0.45 / mag;
+  }
+  const steps = Math.min(8, Math.max(1, Math.ceil(dt * 120)));
+  const h = dt / steps;
+  for (let i = 0; i < steps; i++) {
+    s.vx += ((tx - s.x) * 260 - s.vx * 14) * h;
+    s.vz += ((tz - s.z) * 260 - s.vz * 14) * h;
+    s.x += s.vx * h;
+    s.z += s.vz * h;
+  }
+  s.node.rotation.set(s.x, 0, s.z);
+}
 
 function gaitWeights(speed) {
   if (speed <= C.walkSpeed) return { walk: 1, jog: 0, sprint: 0 };
@@ -110,10 +142,25 @@ export function createCharacter(team = 'blue') {
 
   const hands = [new HandPhysics(J.armL.hand, -1, J.armL.wrist), new HandPhysics(J.armR.hand, 1, J.armR.wrist)];
 
+  // Hair layer springs: stiffness k, damping c, response gain; sign flips
+  // for strands that sit above their pivot (the ahoge).
+  const HG = J.hairGroups;
+  const hairLayers = [
+    { node: HG.crown, k: 220, c: 16, gain: 0.35, sign: -1 },
+    { node: HG.bangs, k: 170, c: 12, gain: 0.8, sign: -1 },
+    { node: HG.sideL, k: 120, c: 9, gain: 1.0, sign: -1 },
+    { node: HG.sideR, k: 115, c: 9, gain: 1.0, sign: -1 },
+    { node: HG.back, k: 90, c: 8, gain: 1.25, sign: -1 },
+    { node: HG.ahoge, k: 70, c: 3.5, gain: 1.6, sign: 1 },
+  ].map((L) => ({ ...L, x: new THREE.Vector2(), v: new THREE.Vector2() }));
+
+  const sleeves = [J.armL.sleeve, J.armR.sleeve].map((node) => ({ node, x: 0, z: 0, vx: 0, vz: 0 }));
+
   const effects = new THREE.Group();
-  const scarf = new Scarf(J.scarfAnchor, teamColor);
+  const coat = new CoatCloth(J.coatAnchor, [J.legL, J.legR], model.mats.coat);
   const dust = new Dust();
-  effects.add(scarf.group, dust.group);
+  const trail = new DashTrail(teamColor);
+  effects.add(coat.mesh, dust.group, trail.mesh);
 
   const smoothed = emptyPose(); // what is actually shown
   const smoothingRate = Object.fromEntries(JOINTS.map((n) => [n, C.jointSmoothing[smoothingGroup(n)]]));
@@ -146,6 +193,9 @@ export function createCharacter(team = 'blue') {
     blinkIn: 3,
     blinkLeft: 0,
     groundPos: new THREE.Vector3(), // where the feet last stood
+    wallReach: 0, // 0..1 near arm reaching to a wall beside you
+    wallSide: 1,
+    trailFor: 0, // s left emitting the dash trail
     wallHold: null, // { anchor, t, times } while the body is held at a wall or the ground for a push
     inF: { x: 0, v: 0 }, // forward/back follow-through
     inR: { x: 0, v: 0 }, // sideways follow-through (strafing, turning)
@@ -156,9 +206,9 @@ export function createCharacter(team = 'blue') {
     object: model.root,
     joints: J, // for debugging and tools
     mats: model.mats,
-    effects, // world-space extras (scarf, dust); add to the scene
+    effects, // world-space extras (coat cloth, dust); add to the scene
 
-    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [] }) {
+    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [], dashing = false, dashDir = null, nearWall = null }) {
       st.time += dt;
       model.root.position.copy(position);
       // Wall kick: keep the body at the wall for the plant, then let it
@@ -229,12 +279,27 @@ export function createCharacter(team = 'blue') {
           if (wallNormal) st.facing = Math.atan2(wallNormal.x, wallNormal.z);
           st.wallHold = { anchor: position.clone(), t: 0, times: C.wallKickHold };
           if (wallNormal) dust.emit(tmpDust.copy(position).addScaledVector(wallNormal, -0.35).setY(position.y + 0.6), 6, 1.2, 0.4, 0.2);
+        } else if (e === 'dash' && dashDir) {
+          // Face the dash for forward and side dashes; hop back for back dashes.
+          const dashYaw = Math.atan2(-dashDir.x, -dashDir.z);
+          const back = Math.abs(wrapAngle(dashYaw - yaw)) > C.backDashAngle;
+          st.vaultSide = -st.vaultSide;
+          st.clip = back
+            ? { keys: BACKDASH_CLIP, t: 0, duration: C.dashClipDuration, mirror: st.vaultSide < 0, faceUntil: 0, snap: true }
+            : { keys: DASH_CLIP, t: 0, duration: C.dashClipDuration, mirror: st.vaultSide < 0, faceUntil: 0, launchYaw: dashYaw, snap: true };
+          if (!back) st.facing += wrapAngle(dashYaw - st.facing) * 0.7; // most of the turn happens on the first frame
+          st.flip = -1;
+          st.land = null;
+          st.wallHold = null;
+          st.inF.v -= 1.2; // the body is thrown into the burst; arms and head lag
+          st.trailFor = 0.05;
+          if (grounded) dust.emit(position, 6, 2.2, 0.45, 0.15);
         } else if (e === 'wallJump' && st.clip && st.clip.keys === WALL_KICK_CLIP && launch) {
           // The kick fired: turn toward where the impulse actually sends the body.
           st.clip.launchYaw = Math.atan2(-launch.x, -launch.z);
         }
       }
-      if (st.wasGrounded && !grounded && !st.clip) {
+      if (st.wasGrounded && !grounded && !st.clip && !dashing) {
         st.lunge = THREE.MathUtils.clamp((speed - 2) / 6, 0, 1);
         st.inU.v -= 0.6; // arms dip as the body springs up
         if (velocity.y > C.flipLaunchSpeed) {
@@ -255,7 +320,7 @@ export function createCharacter(team = 'blue') {
       }
       if (!st.wasGrounded && grounded) {
         const impact = -st.airVy;
-        const hard = impact >= C.hardLandingSpeed && !st.clip;
+        const hard = impact >= C.hardLandingSpeed && !st.clip && !dashing;
         if (!st.clip || hard) {
           st.land = {
             hard,
@@ -265,7 +330,7 @@ export function createCharacter(team = 'blue') {
           };
         }
         st.flip = -1;
-        st.inU.v += Math.min(impact, 20) * C.inertia.landingKick;
+        st.inU.v += Math.min(impact, 20) * C.inertia.landingKick * (st.clip ? 0.4 : 1);
         dust.emit(position, hard ? 14 : 7, hard ? 3.2 : 1.6, hard ? 0.9 : 0.5);
       }
       st.wasGrounded = grounded;
@@ -407,6 +472,28 @@ export function createCharacter(team = 'blue') {
       }
 
       // Vertical aim.
+      // Wall contact: airborne next to a wall, the near arm reaches out to
+      // touch it (and the head glances at it), so the player reads that a
+      // kick is available.
+      let reachTarget = 0;
+      if (nearWall && !grounded && !climbing && C.wallReach > 0) {
+        const n = nearWall.normal;
+        const sideDot = Math.cos(st.facing) * n.x - Math.sin(st.facing) * n.z; // >0: wall on the left
+        st.wallSide = sideDot > 0 ? -1 : 1;
+        reachTarget = Math.min(1, Math.abs(sideDot) * 1.4) * (1 - clipW);
+      }
+      st.wallReach = approach(st.wallReach, reachTarget, 14, dt);
+      if (st.wallReach > 0.01) {
+        const r = st.wallReach * C.wallReach;
+        const arm = st.wallSide < 0 ? 'armL' : 'armR';
+        pose[arm + '.shoulder'][0] = pose[arm + '.shoulder'][0] * (1 - r) + 0.35 * r;
+        pose[arm + '.shoulder'][2] = pose[arm + '.shoulder'][2] * (1 - r) + st.wallSide * 1.35 * r;
+        pose[arm + '.elbow'][0] = pose[arm + '.elbow'][0] * (1 - r) + 0.25 * r;
+        pose[arm + '.wrist'][2] = (pose[arm + '.wrist'][2] || 0) * (1 - r) - st.wallSide * 0.9 * r;
+        pose.spine[2] += st.wallSide * 0.12 * r; // lean toward the wall
+        pose.neck[1] -= st.wallSide * 0.35 * r;
+      }
+
       pose.chest[0] += st.pitch * 0.25;
       pose.head[0] += st.pitch * 0.45;
 
@@ -446,6 +533,7 @@ export function createCharacter(team = 'blue') {
       if (landW > 0) lerpShape(hs0, HAND_SHAPES.open, landW); // hand slapped on the ground
       else if (landW < 0) lerpShape(hs0, HAND_SHAPES.relaxed, -landW * 0.5);
       lerpShape(hs0, HAND_SHAPES.open, clipW);
+      if (st.clip && (st.clip.keys === DASH_CLIP || st.clip.keys === BACKDASH_CLIP)) lerpShape(hs0, HAND_SHAPES.blade, clipW);
 
       // Hair: a spring that trails behind movement and bounces with the body.
       const hairTarget = THREE.MathUtils.clamp(fwd * 0.018 - st.accF * 0.004 + (grounded ? 0 : -velocity.y * 0.012), -0.25, 0.4);
@@ -457,7 +545,18 @@ export function createCharacter(team = 'blue') {
         st.hairVel.y += ((hairSide - st.hair.y) * 140 - st.hairVel.y * 11) * h;
         st.hair.addScaledVector(st.hairVel, h);
       }
-      J.hair.rotation.set(st.hair.x, 0, st.hair.y);
+      J.hair.rotation.set(st.hair.x * 0.35, 0, st.hair.y * 0.35);
+      // Each hair layer sways on its own spring: looser and later the longer
+      // it is, so the strands overlap instead of moving as one helmet.
+      for (const L of hairLayers) {
+        for (let i = 0; i < hairSteps; i++) {
+          const h = dt / hairSteps;
+          L.v.x += ((hairTarget * L.gain * L.sign - L.x.x) * L.k - L.v.x * L.c) * h;
+          L.v.y += ((hairSide * L.gain * L.sign - L.x.y) * L.k - L.v.y * L.c) * h;
+          L.x.addScaledVector(L.v, h);
+        }
+        L.node.rotation.set(L.x.x, 0, L.x.y);
+      }
 
       // Blinking.
       st.blinkIn -= dt;
@@ -474,8 +573,15 @@ export function createCharacter(team = 'blue') {
         const shape = { curl: hs0.curl + (i ? 0.03 : -0.02), spread: hs0.spread, thumb: hs0.thumb };
         hands[i].update(dt, shape);
       }
-      scarf.update(dt, st.facing, st.time);
+      for (const s of sleeves) {
+        updateSleeve(s, dt);
+        s.node.updateMatrixWorld(true);
+      }
+      coat.update(dt);
       dust.update(dt);
+      if (dashing) st.trailFor = 0.05;
+      st.trailFor = Math.max(0, st.trailFor - dt);
+      trail.update(dt, st.trailFor > 0, model.root.position);
     },
 
     aim(pitch) {

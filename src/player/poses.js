@@ -541,3 +541,74 @@ export const MANTLE_CLIP = [
   })],
   [1, emptyPose()],
 ];
+
+// Dash (facing the dash direction): a quick dip to load, an explosive
+// push off the back leg with the body thrown low and forward and the arms
+// swept back, a skim with the legs gathered, then a planted catch that
+// brings the guard back up. Times are a share of dashClipDuration; the burst
+// itself covers about the first 45%.
+export const DASH_CLIP = [
+  [0, P({
+    hips: -0.05, spine: -0.35, neck: 0.25,
+    'armL.shoulder': [0.4, 0, -0.35], 'armR.shoulder': [0.3, 0, 0.35], 'armL.elbow': 1.3, 'armR.elbow': 1.3,
+    'legL.hip': 0.75, 'legL.knee': -1.25, 'legL.ankle': 0.4,
+    'legR.hip': 0.55, 'legR.knee': -1.15, 'legR.ankle': 0.45,
+    height: -0.16,
+  })],
+  [0.12, P({
+    hips: -0.15, spine: -0.8, chest: -0.12, neck: 0.75,
+    'armL.shoulder': [-1.15, 0, -0.3], 'armR.shoulder': [-1.2, 0, 0.3], 'armL.elbow': 0.2, 'armR.elbow': 0.25,
+    'armL.wrist': -0.35, 'armR.wrist': -0.35,
+    'legL.hip': 1.15, 'legL.knee': -1.35, 'legL.ankle': 0.1,
+    'legR.hip': -0.65, 'legR.knee': -0.25, 'legR.ankle': -0.7,
+    height: -0.14,
+  })],
+  [0.42, P({
+    hips: -0.1, spine: -0.62, chest: -0.08, neck: 0.6,
+    'armL.shoulder': [-1.0, 0, -0.4], 'armR.shoulder': [-1.05, 0, 0.4], 'armL.elbow': 0.35, 'armR.elbow': 0.4,
+    'armL.wrist': -0.25, 'armR.wrist': -0.25,
+    'legL.hip': 0.95, 'legL.knee': -1.45, 'legL.ankle': 0.15,
+    'legR.hip': 0.15, 'legR.knee': -1.25, 'legR.ankle': -0.2,
+    height: -0.1,
+  })],
+  [0.62, P({
+    hips: 0.08, spine: -0.22, neck: 0.25,
+    'armL.shoulder': [0.6, 0, -0.3], 'armR.shoulder': [-0.2, 0, 0.45], 'armL.elbow': 1.4, 'armR.elbow': 0.9,
+    'legL.hip': 0.9, 'legL.knee': -1.2, 'legL.ankle': 0.35,
+    'legR.hip': -0.35, 'legR.knee': -0.7, 'legR.ankle': -0.25,
+    height: -0.18,
+  })],
+  [1, emptyPose()],
+];
+
+// Back dash (keeps facing the aim): a hop backward with the chest pulled
+// up and back, the legs reaching behind to catch, arms forward for balance.
+export const BACKDASH_CLIP = [
+  [0, P({
+    spine: -0.25, neck: 0.15,
+    'armL.shoulder': [0.5, 0, -0.3], 'armR.shoulder': [0.45, 0, 0.3], 'armL.elbow': 1.3, 'armR.elbow': 1.3,
+    'legL.hip': 0.7, 'legL.knee': -1.2, 'legL.ankle': 0.4, 'legR.hip': 0.6, 'legR.knee': -1.2, 'legR.ankle': 0.4,
+    height: -0.15,
+  })],
+  [0.14, P({
+    hips: 0.12, spine: 0.32, chest: 0.1, neck: -0.2,
+    'armL.shoulder': [1.25, 0, -0.35], 'armR.shoulder': [1.15, 0, 0.35], 'armL.elbow': 0.55, 'armR.elbow': 0.6,
+    'legL.hip': 0.55, 'legL.knee': -0.25, 'legL.ankle': -0.55,
+    'legR.hip': -0.35, 'legR.knee': -0.9, 'legR.ankle': -0.3,
+    height: -0.04,
+  })],
+  [0.45, P({
+    hips: 0.08, spine: 0.18, neck: -0.08,
+    'armL.shoulder': [0.95, 0, -0.45], 'armR.shoulder': [0.85, 0, 0.45], 'armL.elbow': 0.9, 'armR.elbow': 0.9,
+    'legL.hip': 0.2, 'legL.knee': -0.7, 'legL.ankle': -0.2,
+    'legR.hip': -0.55, 'legR.knee': -0.6, 'legR.ankle': -0.2,
+    height: -0.08,
+  })],
+  [0.66, P({
+    spine: -0.3, neck: 0.25,
+    'armL.shoulder': [0.6, 0, -0.35], 'armR.shoulder': [0.5, 0, 0.35], 'armL.elbow': 1.35, 'armR.elbow': 1.3,
+    'legL.hip': 0.75, 'legL.knee': -1.25, 'legL.ankle': 0.4, 'legR.hip': 0.25, 'legR.knee': -1.15, 'legR.ankle': 0.45,
+    height: -0.2,
+  })],
+  [1, emptyPose()],
+];

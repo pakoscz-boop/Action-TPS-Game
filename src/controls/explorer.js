@@ -31,6 +31,8 @@ export class Explorer {
     this.position.set(-58, 14, 0);
     this.velocity = this.movement.velocity;
     this.jumpQueued = false;
+    this.dashQueued = false;
+    this.lastTap = { code: null, time: -1 }; // for double-tap dash
     this.keys = new Set();
     this.locked = false;
     this.overviewAngle = 0.6;
@@ -99,6 +101,16 @@ export class Explorer {
     else this.keys.delete(e.code);
     if (!down || e.repeat) return;
     if (e.code === 'Space') this.jumpQueued = true;
+    if (e.code === 'KeyQ') this.dashQueued = true;
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
+      // Double-tap a direction to dash that way.
+      const now = e.timeStamp / 1000; // event time, not handling time (a slow frame must not break a tap)
+      const tapWindow = this.movement.config.dash.doubleTapWindow;
+      if (this.lastTap.code === e.code && now - this.lastTap.time < tapWindow) {
+        this.dashQueued = true;
+        this.lastTap.code = null;
+      } else this.lastTap = { code: e.code, time: now };
+    }
     if (e.code === 'KeyF') this.setMode(this.mode === 'walk' ? 'fly' : 'walk');
     if (e.code === 'KeyO') this.setMode('overview');
     if (e.code === 'Digit1') this.teleport(this.arena.spawns.blue[0]);
@@ -194,8 +206,11 @@ export class Explorer {
       walk: this.keys.has('KeyC'),
       jumpHeld: this.keys.has('Space'),
       jumpPressed: this.jumpQueued,
+      dashPressed: this.dashQueued,
+      facing: new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)),
     });
     this.jumpQueued = false;
+    this.dashQueued = false;
     if (this.position.y < -30) this.teleport(this.arena.spawns.blue[0]);
   }
 

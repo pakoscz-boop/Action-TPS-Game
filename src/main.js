@@ -114,6 +114,9 @@ renderer.setAnimationLoop((timestamp) => {
       climbing: explorer.movement.climbing,
       wallNormal: explorer.movement.wallNormal,
       launch: explorer.movement.launch,
+      dashing: explorer.movement.dashing,
+      dashDir: explorer.movement.dashDir,
+      nearWall: explorer.movement.recentWallAge < 0.1 ? explorer.movement.recentWall : null,
       events: explorer.movement.events,
     });
     character.aim(explorer.pitch);

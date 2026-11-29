@@ -68,7 +68,17 @@ All player movement goes through one controller,
 `src/movement/movementController.js`, on a fixed 120 Hz timestep. Every
 tuning value is in `src/movement/movementConfig.js`.
 
-- Run, sprint, jump, momentum-preserving air steering.
+- Run, sprint, jump, momentum-preserving air steering. On the ground you
+  accelerate with `ground.accel`, stop with `ground.decel` once you let go,
+  and speed above the run target (after a dash or a fast landing) bleeds off
+  slowly (`ground.momentumDecay`), so momentum carries into the next move.
+- **Dash:** Q, or double-tap a direction key. A 0.17 s burst at 19 m/s in
+  the input direction (camera relative; forward with no input), then you
+  keep 11 m/s in that direction. Works on the ground and once in the air
+  (an air dash pauses the fall briefly; landing or a wall kick gives it
+  back). Jumping mid-dash cancels it into a jump that keeps the speed, and
+  dashing into a wall then pressing Space wall-kicks with the dash's
+  momentum (a "wall dash"). Values are in the `dash` section of the config.
 - **Walls are not climbable** (climbing code stays in, switched off with
   `climb.enabled` in the config).
 - **Vault:** run into low, thin cover (up to about 1.5 m) and you hop over it
@@ -94,12 +104,17 @@ tuning value is in `src/movement/movementConfig.js`.
 
 ## Player and camera
 
-The player is an anime-style humanoid built from smooth, seamless shapes
-(`src/player/animeModel.js`): tapered limbs with soft muscle swells, a single
-sculpted head with a jaw and chin, soft physically based skin with a warm
-sheen, fabric-sheen clothing, a painted face, spiky hair, a team-colored
-jacket and a weapon holstered on the back. There are no outlines; the
-character gets soft studio reflections of its own (set up in `src/main.js`).
+The player is an anime swordsman built from smooth, seamless shapes
+(`src/player/animeModel.js`): silver-blue layered hair (crown, bangs, sides,
+back and an ahoge, each a group of tapered strands), a sculpted head with a
+painted anime face that blinks, a long blue kimono-style coat with a cross
+collar, a purple sash tied at the back, wide kimono sleeves over a black
+turtleneck, black gloves, slim trousers and lace-up boots, and a weapon on
+the back. The coat skirt is a cloth simulation with a front opening, leg
+collisions and air drag; the wide sleeves hang from their own pivots and
+swing toward gravity; every hair layer sways on its own spring. There are no
+outlines; the character gets soft studio reflections (set up in
+`src/main.js`).
 
 `src/player/character.js` animates it procedurally from the player's
 velocity, grounded state and movement events, never the other way round:
@@ -124,7 +139,15 @@ velocity, grounded state and movement events, never the other way round:
   foot high on the wall and coils (held at the wall for the plant), then the
   leg drives straight and the arms whip up as it springs off, turning to face
   the new direction with the other knee driving up. The kicking leg
-  alternates on wall-jump chains.
+  alternates on wall-jump chains. While airborne beside a wall, the near arm
+  reaches out toward it and the head glances at it, so you can see a kick is
+  available.
+- Dash: the body turns into the dash, dips to load, then throws itself low
+  and forward off the back leg with the arms swept back and flat hands,
+  skims with the legs gathered, and catches itself on a planted lead leg as
+  the guard comes back up. Dashes backward are a back hop instead (chest up,
+  legs reaching back, arms forward). A faint team-colored speed-line trail
+  and a dust kick mark the burst.
 - Organic, not robotic: arms trail the legs, elbows trail the shoulders and
   hands trail the elbows (overlapping action); arms cross the body and
   forearms twist as they swing; legs swing forward faster than they push back;
@@ -144,9 +167,10 @@ velocity, grounded state and movement events, never the other way round:
   pushed by the hand's acceleration and by gravity, so fingers trail and flick
   as the arms swing, droop when the palm faces down and bounce on landings,
   with joint limits and the fingertips moving most.
-- Secondary motion in `src/player/effects.js`: a cloth-simulated scarf, hair
-  that sways with movement, blinking, and dust puffs on landings, vaults and
-  hard footfalls.
+- Secondary motion in `src/player/effects.js`: the coat cloth (carried with
+  the body every frame, so it never tears away at speed or at low frame
+  rates), dust puffs on landings, vaults, dashes and hard footfalls, and the
+  dash trail.
 
 Gait and animation tuning lives in `CHARACTER_CONFIG`, poses in
 `src/player/poses.js`.
@@ -165,14 +189,14 @@ Camera values live in `CAMERA_CONFIG`.
 | W A S D | Move |
 | Shift | Sprint / fast fly |
 | Space | Jump, or wall jump in the air against a wall (fly up in free fly) |
+| Q / double-tap W A S D | Dash (once in the air) |
 | C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
 | 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
 | Esc | Release mouse |
 
-Dashes, double jump, slides and horizontal wall runs are next, following
-the movement plan.
+Slides and horizontal wall runs are next, following the movement plan.
 
 ## Code layout
 
@@ -183,13 +207,13 @@ src/
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
   controls/explorer.js  input and modes (player, overview, free fly)
-  movement/movementController.js  all player physics: run, jump, vault, mantle, wall jump
+  movement/movementController.js  all player physics: run, jump, dash, vault, mantle, wall jump
   movement/movementConfig.js      every movement tuning value
   player/animeModel.js  anime character model and joint hierarchy
   player/character.js   procedural animator (gaits, jumps, landings, parkour)
   player/hands.js       finger shapes and finger spring physics
   player/poses.js       pose library and parkour keyframe clips
-  player/effects.js     scarf cloth, dust puffs
+  player/effects.js     coat cloth, dust puffs, dash trail
   player/thirdPersonCamera.js  over-the-shoulder camera with wall collision
 ```
 

@@ -36,6 +36,11 @@ export class MovementController {
     this.recentWallAge = Infinity;
     this.kickedWalls = new Map(); // collider -> s until it can be kicked again
     this.launch = new THREE.Vector3(); // horizontal launch direction of the last kick
+    // Dash state.
+    this.dashTime = 0; // s left in the current dash (0 = not dashing)
+    this.dashCooldown = 0;
+    this.airDashes = config.dash.airDashes;
+    this.dashDir = new THREE.Vector3(0, 0, -1);
     this.ray = new THREE.Raycaster();
     this.down = new THREE.Vector3(0, -1, 0);
   }
@@ -55,13 +60,81 @@ export class MovementController {
     this.recentWall = null;
     this.recentWallAge = Infinity;
     this.kickedWalls.clear();
+    this.dashTime = 0;
+    this.dashCooldown = 0;
+    this.airDashes = this.config.dash.airDashes;
   }
 
-  // input: { wish: unit Vector3 in world space (or zero), sprint, walk, jumpHeld, jumpPressed }
+  get dashing() {
+    return this.dashTime > 0;
+  }
+
+  // Dash: direction is the input, or facing (dir) with no input.
+  tryDash(input) {
+    const D = this.config.dash;
+    if (this.dashCooldown > 0 || this.kickPending || this.climbing) return;
+    if (!this.grounded && this.airDashes <= 0) return;
+    const dir = input.wish.lengthSq() > 0 ? input.wish : input.facing;
+    if (!dir || dir.lengthSq() === 0) return;
+    this.dashDir.set(dir.x, 0, dir.z).normalize();
+    this.dashTime = D.duration;
+    this.dashCooldown = D.cooldown;
+    if (!this.grounded) {
+      this.airDashes--;
+      this.velocity.y = Math.max(this.velocity.y, D.airLift);
+    }
+    this.kickAirControl = 0;
+    this.events.push('dash');
+  }
+
+  dashStep(dt, input) {
+    const D = this.config.dash;
+    this.dashTime = Math.max(0, this.dashTime - dt);
+    // Snap to dash speed in the dash direction (a burst, no ramp-up).
+    this.velocity.x = this.dashDir.x * D.speed;
+    this.velocity.z = this.dashDir.z * D.speed;
+    if (this.grounded) this.velocity.y -= this.config.air.gravity * dt; // keeps ground contact on ramps
+    else this.velocity.y = Math.max(0, this.velocity.y - 30 * dt); // short hang: lift fades, no fall
+    if (D.jumpCancel && this.grounded && input.jumpPressed) {
+      this.dashTime = 0;
+      this.velocity.y = this.config.air.jumpSpeed;
+      this.grounded = false;
+      this.kickBuffer = 0;
+      this.events.push('jump');
+    }
+    if (this.dashTime === 0) {
+      // Exit keeping momentum: the dash direction at exitSpeed.
+      this.velocity.x = this.dashDir.x * D.exitSpeed;
+      this.velocity.z = this.dashDir.z * D.exitSpeed;
+      if (input.jumpPressed === false && !this.grounded) this.velocity.y = Math.min(this.velocity.y, 0.5);
+    }
+  }
+
+  // input: { wish: unit Vector3 in world space (or zero), facing (unit Vector3),
+  //          sprint, walk, jumpHeld, jumpPressed, dashPressed }
   step(dt, input) {
     const C = this.config;
     this.regrab = Math.max(0, this.regrab - dt);
     this.tickKickTimers(dt, input);
+    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.grounded) this.airDashes = C.dash.airDashes;
+    if (input.dashPressed) this.tryDash(input);
+
+    if (this.dashTime > 0) {
+      this.dashStep(dt, input);
+      // A wall kick still works mid-dash (dash into a wall, then jump).
+      if (!this.grounded) {
+        const kickWall = this.findKickWall();
+        if (kickWall && this.kickBuffer > 0 && this.kickCooldown <= 0) {
+          this.dashTime = 0;
+          this.velocity.x = this.dashDir.x * C.dash.speed;
+          this.velocity.z = this.dashDir.z * C.dash.speed;
+          this.beginKick(kickWall);
+        }
+      }
+      this.integrate(dt);
+      return;
+    }
 
     // Contact moment of a wall kick: pinned to the wall, then launch.
     if (this.kickPending) {
@@ -126,9 +199,18 @@ export class MovementController {
     // On the ground, ease toward the wish velocity. In the air, keep
     // momentum unless the player steers.
     if (this.grounded) {
-      const t = 1 - Math.exp(-C.ground.accel * dt);
-      this.velocity.x += (input.wish.x * speed - this.velocity.x) * t;
-      this.velocity.z += (input.wish.z * speed - this.velocity.z) * t;
+      // Accelerate toward the wish velocity, brake with decel when no key is
+      // held, and let speed above the target (from a dash) bleed off slowly
+      // so momentum carries.
+      const vx = this.velocity.x;
+      const vz = this.velocity.z;
+      const cur = Math.hypot(vx, vz);
+      const moving = input.wish.lengthSq() > 0;
+      let rate = moving ? C.ground.accel : C.ground.decel;
+      if (moving && cur > speed + 0.1 && vx * input.wish.x + vz * input.wish.z > 0.7 * cur) rate = C.ground.momentumDecay;
+      const t = 1 - Math.exp(-rate * dt);
+      this.velocity.x += (input.wish.x * speed - vx) * t;
+      this.velocity.z += (input.wish.z * speed - vz) * t;
     } else if (input.wish.lengthSq() > 0) {
       // Air: only add speed along the input direction, up to the run speed,
       // so steering never eats momentum from jumps, pads or wall kicks.
@@ -238,6 +320,7 @@ export class MovementController {
     this.kickedWalls.set(wall.collider, W.sameWallDelay);
     if (wall.corner) this.kickedWalls.set(wall.corner, W.sameWallDelay);
     this.kickAirControl = W.airControlTime;
+    this.airDashes = this.config.dash.airDashes; // a kick restores the air dash
     this.regrab = 0.2; // no instant mantle on the wall just kicked
     this.wallNormal.copy(n);
     this.events.push('wallJump');
