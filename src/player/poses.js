@@ -494,6 +494,34 @@ export const WALL_KICK_CLIP = [
   [1, emptyPose()],
 ];
 
+// Jump take-off powered by the legs: a quick dip into the knees with the
+// arms swinging back, both legs driving straight with the toes pointing as
+// the arms whip up, then the lead knee springs up toward the chest (the
+// bounce) and the trail leg stays long, flowing into the air pose.
+export const JUMP_PUSH_CLIP = [
+  [0, P({
+    hips: -0.1, spine: -0.3, neck: 0.3,
+    'armL.shoulder': [-0.7, 0, -0.25], 'armR.shoulder': [-0.75, 0, 0.25], 'armL.elbow': 0.5, 'armR.elbow': 0.5,
+    'legL.hip': 0.95, 'legL.knee': -1.55, 'legL.ankle': 0.55,
+    'legR.hip': 0.9, 'legR.knee': -1.5, 'legR.ankle': 0.55,
+    height: -0.2,
+  })],
+  [0.2, P({
+    hips: 0.02, spine: 0.05, neck: 0.15,
+    'armL.shoulder': [2.3, 0, -0.3], 'armR.shoulder': [2.2, 0, 0.3], 'armL.elbow': 0.4, 'armR.elbow': 0.45,
+    'legL.hip': 0.05, 'legL.knee': -0.05, 'legL.ankle': -0.75,
+    'legR.hip': -0.05, 'legR.knee': -0.05, 'legR.ankle': -0.8,
+    height: 0.04,
+  })],
+  [0.55, P({
+    spine: -0.12, neck: 0.25,
+    'armL.shoulder': [1.3, 0, -0.45], 'armR.shoulder': [0.7, 0, 0.45], 'armL.elbow': 0.9, 'armR.elbow': 0.7,
+    'legL.hip': 1.5, 'legL.knee': -1.9, 'legL.ankle': -0.2,
+    'legR.hip': -0.2, 'legR.knee': -0.45, 'legR.ankle': -0.6,
+  })],
+  [1, emptyPose()],
+];
+
 export const MANTLE_CLIP = [
   [0, P({
     spine: -0.05, neck: 0.5,

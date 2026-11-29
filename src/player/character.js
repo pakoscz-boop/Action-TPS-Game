@@ -6,7 +6,7 @@ import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './h
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
   idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
-  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP,
+  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP,
 } from './poses.js';
 
 // Player character: the anime model plus a procedural animator. Animation is
@@ -49,6 +49,8 @@ export const CHARACTER_CONFIG = {
   sprintFlipDuration: 0.55,
   wallKickDuration: 0.5, // plant on the wall, coil, kick off
   wallKickHold: [0.12, 0.24], // body stays at the wall until the first time (s), caught up by the second
+  jumpPushDuration: 0.42, // crouch, leg drive, knee bounce
+  jumpPushHold: [0.07, 0.14], // feet stay on the ground for the push, then the body catches up
   vaultDuration: 0.5,
   mantleDuration: 0.6,
   climbCycleLength: 1.3,
@@ -143,7 +145,8 @@ export function createCharacter(team = 'blue') {
     hairVel: new THREE.Vector2(),
     blinkIn: 3,
     blinkLeft: 0,
-    wallHold: null, // { anchor, t } while the body is planted on the wall
+    groundPos: new THREE.Vector3(), // where the feet last stood
+    wallHold: null, // { anchor, t, times } while the body is held at a wall or the ground for a push
     inF: { x: 0, v: 0 }, // forward/back follow-through
     inR: { x: 0, v: 0 }, // sideways follow-through (strafing, turning)
     inU: { x: 0, v: 0 }, // vertical follow-through (landings, take-offs)
@@ -163,7 +166,7 @@ export function createCharacter(team = 'blue') {
       if (st.wallHold) {
         const H = st.wallHold;
         H.t += dt;
-        const [hold, release] = C.wallKickHold;
+        const [hold, release] = H.times;
         if (H.t >= release) st.wallHold = null;
         else {
           const u = H.t <= hold ? 0 : (H.t - hold) / (release - hold);
@@ -222,7 +225,7 @@ export function createCharacter(team = 'blue') {
           st.lunge = 0.6;
           // Snap to face the wall for the plant.
           if (wallNormal) st.facing = Math.atan2(wallNormal.x, wallNormal.z);
-          st.wallHold = { anchor: position.clone(), t: 0 };
+          st.wallHold = { anchor: position.clone(), t: 0, times: C.wallKickHold };
           if (wallNormal) dust.emit(tmpDust.copy(position).addScaledVector(wallNormal, -0.35).setY(position.y + 0.6), 6, 1.2, 0.4, 0.2);
         }
       }
@@ -237,6 +240,12 @@ export function createCharacter(team = 'blue') {
           st.flip = 0;
           st.flipDuration = C.sprintFlipDuration;
           st.flipDir = 1;
+        } else if (events.includes('jump') && velocity.y > 3) {
+          // Leg-powered take-off: feet stay planted for the push.
+          st.vaultSide = -st.vaultSide; // alternate the lead knee
+          st.clip = { keys: JUMP_PUSH_CLIP, t: 0, duration: C.jumpPushDuration, mirror: st.vaultSide < 0, faceUntil: 0, snap: true };
+          st.wallHold = { anchor: st.groundPos.clone(), t: 0, times: C.jumpPushHold };
+          dust.emit(position, 5, 1.2, 0.4, 0.2);
         }
       }
       if (!st.wasGrounded && grounded) {
@@ -255,6 +264,7 @@ export function createCharacter(team = 'blue') {
         dust.emit(position, hard ? 14 : 7, hard ? 3.2 : 1.6, hard ? 0.9 : 0.5);
       }
       st.wasGrounded = grounded;
+      if (grounded) st.groundPos.copy(position);
 
       // State weights.
       st.moveW = approach(st.moveW, grounded ? THREE.MathUtils.clamp(speed / 1.2, 0, 1) : 0, C.blendSpeed, dt);

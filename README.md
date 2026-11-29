@@ -99,7 +99,10 @@ velocity, grounded state and movement events, never the other way round:
 - Body language: legs turn toward the movement direction while the upper body
   keeps facing the aim, the body leans into acceleration, rocks back when
   stopping and banks into turns.
-- Jumps (ninja leap, knee tuck, front flips), falling, landings (knee-bend
+- Jumps: a leg-powered take-off (a quick dip into the knees, both legs
+  driving straight with the toes pointed while the feet stay planted for the
+  push, arms whipping up, then the lead knee bouncing up), ninja leap, knee
+  tuck, front flips, falling, landings (knee-bend
   absorb, three-point hero landing), and parkour clips: a one-handed speed
   vault that alternates sides, a pull-up mantle with the knee driving
   onto the ledge, and a wall kick: the body meets the wall facing it, plants a
