@@ -24,8 +24,8 @@ export const CHARACTER_CONFIG = {
   walkSpeed: 3.6,
   jogSpeed: 8,
   sprintSpeed: 13,
-  walkStride: 1.45, // meters per full gait cycle (two steps)
-  jogStride: 2.3,
+  walkStride: 1.3, // meters per full gait cycle (two steps)
+  jogStride: 2.7, // long gliding ninja strides
   sprintStride: 3.3,
   turnSpeed: 16, // how fast the body turns to face the aim (1/s)
   // How fast each body part eases toward its target pose (1/s). Legs and hips
@@ -403,8 +403,8 @@ export function createCharacter(team = 'blue') {
       // Hands: pick a shape from what the body is doing; the finger physics
       // adds the motion (trailing, flicking, drooping, bouncing).
       const hs0 = emptyShape();
-      blendShape(hs0, HAND_SHAPES.relaxed, groundW * (1 - st.moveW) + groundW * st.moveW * gait.walk);
-      blendShape(hs0, HAND_SHAPES.fist, groundW * st.moveW * gait.jog);
+      blendShape(hs0, HAND_SHAPES.relaxed, groundW * (1 - st.moveW));
+      blendShape(hs0, HAND_SHAPES.knife, groundW * st.moveW * (gait.walk + gait.jog));
       blendShape(hs0, HAND_SHAPES.blade, groundW * st.moveW * gait.sprint);
       blendShape(hs0, HAND_SHAPES.open, st.airW);
       lerpShape(hs0, HAND_SHAPES.tuck, tuckW * st.airW);

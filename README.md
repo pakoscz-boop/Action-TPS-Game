@@ -89,9 +89,12 @@ character gets soft studio reflections of its own (set up in `src/main.js`).
 `src/player/character.js` animates it procedurally from the player's
 velocity, grounded state and movement events, never the other way round:
 
-- Gaits blend by speed: a natural walk (arms swinging opposite the legs,
-  hips and shoulders counter-rotating, pelvis dropping on the swing side), an
-  athletic jog with pumping arms, and the anime ninja run at sprint speed.
+- Gaits blend by speed, all in a ninja style: a stealthy creep when walking
+  slowly (sunk low on bent knees, toe-first rolling steps, knife hands held
+  ready in front), a low gliding ninja dash at normal WASD speed (torso driven
+  forward, long sweeping strides on bent knees, the left arm guarding in front
+  and the right arm swept back), and the anime ninja run at sprint speed. The
+  stance foot is kept planted by lowering the hips to match the bent knees.
 - Body language: legs turn toward the movement direction while the upper body
   keeps facing the aim, the body leans into acceleration, rocks back when
   stopping and banks into turns.
