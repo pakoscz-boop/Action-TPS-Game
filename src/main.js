@@ -113,6 +113,7 @@ renderer.setAnimationLoop((timestamp) => {
       yaw: explorer.yaw,
       climbing: explorer.movement.climbing,
       wallNormal: explorer.movement.wallNormal,
+      launch: explorer.movement.launch,
       events: explorer.movement.events,
     });
     character.aim(explorer.pitch);

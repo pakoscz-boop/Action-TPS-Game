@@ -6,10 +6,12 @@ import { MOVEMENT_CONFIG } from './movementConfig.js';
 // fixed timestep (driven by the caller), so results don't depend on frame
 // rate. Animation and camera only read its state.
 //
-// States: grounded, airborne, climbing (switched off in the config), plus
-// one-shot events (jump, wallJump, vault, mantle, land) the animator reacts to.
+// States: grounded, airborne, wall kick contact, climbing (switched off in
+// the config), plus one-shot events (jump, wallContact, wallJump, vault,
+// mantle, land) the animator reacts to.
 
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
 
 export class MovementController {
   constructor(arena, config = MOVEMENT_CONFIG) {
@@ -24,6 +26,16 @@ export class MovementController {
     this.lastWall = null; // the collider last climbed or kicked off
     this.regrab = 0;
     this.events = []; // drained by the caller each frame
+    // Wall kick state.
+    this.kickBuffer = 0; // s left on a buffered airborne jump press
+    this.kickCooldown = 0;
+    this.kickAirControl = 0; // s left of boosted air steering
+    this.kickPending = null; // { wall, incoming } during the contact moment
+    this.kickTimer = 0;
+    this.recentWall = null; // last kickable surface seen, for contactGrace
+    this.recentWallAge = Infinity;
+    this.kickedWalls = new Map(); // collider -> s until it can be kicked again
+    this.launch = new THREE.Vector3(); // horizontal launch direction of the last kick
     this.ray = new THREE.Raycaster();
     this.down = new THREE.Vector3(0, -1, 0);
   }
@@ -36,12 +48,30 @@ export class MovementController {
     this.climbTime = 0;
     this.lastWall = null;
     this.regrab = 0;
+    this.kickBuffer = 0;
+    this.kickCooldown = 0;
+    this.kickAirControl = 0;
+    this.kickPending = null;
+    this.recentWall = null;
+    this.recentWallAge = Infinity;
+    this.kickedWalls.clear();
   }
 
   // input: { wish: unit Vector3 in world space (or zero), sprint, walk, jumpHeld, jumpPressed }
   step(dt, input) {
     const C = this.config;
     this.regrab = Math.max(0, this.regrab - dt);
+    this.tickKickTimers(dt, input);
+
+    // Contact moment of a wall kick: pinned to the wall, then launch.
+    if (this.kickPending) {
+      this.kickTimer -= dt;
+      if (this.kickTimer <= 0) this.performKick();
+      else this.velocity.set(0, 0, 0);
+      this.integrate(dt);
+      return;
+    }
+
     const wall = this.findWall();
     const into = wall ? -input.wish.dot(wall.normal) : 0; // 1 = pushing straight into the wall
     const facingWall = into >= Math.cos(THREE.MathUtils.degToRad(C.wall.maxAngle));
@@ -50,7 +80,7 @@ export class MovementController {
 
     if (this.climbing) {
       if (!C.climb.enabled || !wall || wall.collider !== this.lastWall) this.stopClimb();
-      else if (input.jumpPressed) this.wallJump(wall, input);
+      else if (input.jumpPressed) this.beginKick(wall);
       else if (!facingWall) this.stopClimb();
       else if (reach <= P.mantleReach) this.mantle(wall);
       else this.climbStep(dt, wall, input);
@@ -69,9 +99,17 @@ export class MovementController {
         }
       }
       this.moveStep(dt, input);
+      // Wall kick: a buffered airborne jump press near any kickable surface.
+      if (!startedGrounded && !this.grounded) {
+        const kickWall = this.findKickWall(); // also tracks the last wall for contactGrace
+        if (kickWall && this.kickBuffer > 0 && this.kickCooldown <= 0) {
+          this.beginKick(kickWall);
+          this.integrate(dt);
+          return;
+        }
+      }
       if (!startedGrounded && !this.grounded && wall && this.regrab <= 0) {
-        if (input.jumpPressed) this.wallJump(wall, input);
-        else if (facingWall && reach > C.body.stepHeight && reach <= P.mantleReach) {
+        if (facingWall && reach > C.body.stepHeight && reach <= P.mantleReach) {
           if (wall.depth <= P.vaultMaxDepth && reach <= P.vaultMaxHeight) this.vault(wall);
           else this.mantle(wall);
         } else if (C.climb.enabled && facingWall && reach >= C.climb.minWallHeight) this.startClimb(wall);
@@ -94,15 +132,31 @@ export class MovementController {
     } else if (input.wish.lengthSq() > 0) {
       // Air: only add speed along the input direction, up to the run speed,
       // so steering never eats momentum from jumps, pads or wall kicks.
-      const along = this.velocity.x * input.wish.x + this.velocity.z * input.wish.z;
-      const add = THREE.MathUtils.clamp(speed - along, 0, C.air.accel * speed * dt);
-      this.velocity.x += input.wish.x * add;
-      this.velocity.z += input.wish.z * add;
+      let wish = input.wish;
+      let control = 1;
+      if (this.kickAirControl > 0) {
+        // Just after a wall kick: steer freely, but holding back toward the
+        // wall can't cancel the launch.
+        control = C.wallJump.airControl;
+        const back = wish.dot(this.launch);
+        if (back < 0) {
+          wish = tmp2.copy(wish).addScaledVector(this.launch, -back);
+          if (wish.lengthSq() < 1e-6) wish = null;
+          else wish.normalize();
+        }
+      }
+      if (wish) {
+        const along = this.velocity.x * wish.x + this.velocity.z * wish.z;
+        const add = THREE.MathUtils.clamp(speed - along, 0, C.air.accel * control * speed * dt);
+        this.velocity.x += wish.x * add;
+        this.velocity.z += wish.z * add;
+      }
     }
     this.velocity.y -= C.air.gravity * dt;
     if (this.grounded && (input.jumpHeld || input.jumpPressed)) {
       this.velocity.y = C.air.jumpSpeed;
       this.grounded = false;
+      this.kickBuffer = 0; // this press was the ground jump, not a kick
       this.events.push('jump');
     }
   }
@@ -136,17 +190,111 @@ export class MovementController {
     this.velocity.z = tmp.z * C.sideSpeed - wall.normal.z;
   }
 
-  wallJump(wall, input) {
-    const C = this.config;
-    tmp.copy(input.wish).addScaledVector(wall.normal, -input.wish.dot(wall.normal)); // along the wall
-    this.velocity.set(0, C.wall.jumpUp, 0)
-      .addScaledVector(wall.normal, C.wall.jumpOut)
-      .addScaledVector(tmp, C.ground.speed * C.wall.jumpCarry);
+  // Wall kick timers: input buffer, cooldowns, contact grace.
+  tickKickTimers(dt, input) {
+    const W = this.config.wallJump;
+    if (input.jumpPressed && !this.grounded) this.kickBuffer = W.inputBuffer;
+    else this.kickBuffer = Math.max(0, this.kickBuffer - dt);
+    this.kickCooldown = Math.max(0, this.kickCooldown - dt);
+    this.kickAirControl = Math.max(0, this.kickAirControl - dt);
+    this.recentWallAge += dt;
+    for (const [collider, t] of this.kickedWalls) {
+      if (t <= dt) this.kickedWalls.delete(collider);
+      else this.kickedWalls.set(collider, t - dt);
+    }
+  }
+
+  // Start a wall kick: consume the press, pin to the wall for the contact
+  // moment (or kick at once if anticipation is 0).
+  beginKick(wall) {
+    const W = this.config.wallJump;
+    this.kickBuffer = 0;
+    this.kickCooldown = W.cooldown;
     this.climbing = false;
+    this.wallNormal.copy(wall.normal);
+    this.kickPending = { wall, incoming: this.velocity.clone() };
+    this.kickTimer = W.anticipation;
+    this.events.push('wallContact');
+    if (W.anticipation <= 0) this.performKick();
+    else this.velocity.set(0, 0, 0);
+  }
+
+  // The kick: reflect the incoming horizontal velocity off the wall, keep
+  // part of it, push away from the wall and launch upward.
+  performKick() {
+    const W = this.config.wallJump;
+    const { wall, incoming } = this.kickPending;
+    this.kickPending = null;
+    const n = wall.normal;
+    const h = tmp.set(incoming.x, 0, incoming.z);
+    const into = h.dot(n);
+    if (into < 0) h.addScaledVector(n, -2 * into); // reflect only what was heading into the wall
+    h.multiplyScalar(W.momentumRetention).addScaledVector(n, W.launchStrength);
+    if (h.length() > W.maxHorizontalSpeed) h.setLength(W.maxHorizontalSpeed);
+    this.velocity.set(h.x, W.verticalImpulse, h.z);
+    this.launch.copy(h).normalize();
+    this.grounded = false;
     this.lastWall = wall.collider;
-    this.regrab = C.wall.regrabDelay;
-    this.wallNormal.copy(wall.normal); // the animator plants the kick on this wall
+    this.kickedWalls.set(wall.collider, W.sameWallDelay);
+    if (wall.corner) this.kickedWalls.set(wall.corner, W.sameWallDelay);
+    this.kickAirControl = W.airControlTime;
+    this.regrab = 0.2; // no instant mantle on the wall just kicked
+    this.wallNormal.copy(n);
     this.events.push('wallJump');
+  }
+
+  // Best surface to kick off: any collider whose side is within reach,
+  // checked all around the body using the closest point on each box (so
+  // front, diagonal, side and corner contacts all work). Only vertical
+  // faces count: the surface must overlap the body's height by minOverlap,
+  // which rules out floors, ceilings and low curbs. Among candidates, the
+  // one the player is moving into most wins, then the closest.
+  findKickWall() {
+    const C = this.config;
+    const W = C.wallJump;
+    const p = this.position;
+    const range = C.body.radius + W.detectDistance;
+    let best = null;
+    let bestScore = Infinity;
+    let second = null;
+    let secondScore = Infinity;
+    for (const collider of this.arena.colliders) {
+      if (collider.kind === 'floor' || (this.kickedWalls.get(collider) ?? 0) > 0) continue;
+      const { box } = collider;
+      const overlap = Math.min(box.max.y, p.y + C.body.height) - Math.max(box.min.y, p.y);
+      if (overlap < W.minOverlap) continue;
+      const cx = THREE.MathUtils.clamp(p.x, box.min.x, box.max.x);
+      const cz = THREE.MathUtils.clamp(p.z, box.min.z, box.max.z);
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > range || d < 1e-6) continue;
+      const normal = new THREE.Vector3(dx / d, 0, dz / d);
+      const into = Math.max(0, -(this.velocity.x * normal.x + this.velocity.z * normal.z));
+      const score = d - 0.03 * into;
+      const cand = { collider, normal, top: box.max.y };
+      if (score < bestScore) {
+        second = best;
+        secondScore = bestScore;
+        bestScore = score;
+        best = cand;
+      } else if (score < secondScore) {
+        second = cand;
+        secondScore = score;
+      }
+    }
+    // Inside corner: two walls in reach at a clear angle to each other. Kick
+    // off both at once, out along the corner's bisector.
+    if (best && second && best.normal.dot(second.normal) < 0.5) {
+      best = { collider: best.collider, normal: best.normal.clone().add(second.normal).normalize(), top: Math.min(best.top, second.top), corner: second.collider };
+    }
+    if (best) {
+      this.recentWall = best;
+      this.recentWallAge = 0;
+    } else if (this.recentWall && this.recentWallAge <= W.contactGrace && !this.kickedWalls.has(this.recentWall.collider)) {
+      best = this.recentWall; // just drifted out of range: still counts
+    }
+    return best;
   }
 
   // Pull up onto a ledge: rise just above the top, then move onto it.

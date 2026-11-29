@@ -47,8 +47,8 @@ export const CHARACTER_CONFIG = {
   flipDuration: 0.75,
   sprintFlipSpeed: 11, // jumps at this horizontal speed become a front flip
   sprintFlipDuration: 0.55,
-  wallKickDuration: 0.5, // plant on the wall, coil, kick off
-  wallKickHold: [0.12, 0.24], // body stays at the wall until the first time (s), caught up by the second
+  wallKickDuration: 0.42, // plant on the wall, coil, kick off
+  wallKickHold: [0.09, 0.17], // from contact: body shown at the wall until the first time (s), caught up by the second
   jumpPushDuration: 0.42, // crouch, leg drive, knee bounce
   jumpPushHold: [0.07, 0.14], // feet stay on the ground for the push, then the body catches up
   vaultDuration: 0.5,
@@ -158,7 +158,7 @@ export function createCharacter(team = 'blue') {
     mats: model.mats,
     effects, // world-space extras (scarf, dust); add to the scene
 
-    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, events = [] }) {
+    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [] }) {
       st.time += dt;
       model.root.position.copy(position);
       // Wall kick: keep the body at the wall for the plant, then let it
@@ -177,7 +177,9 @@ export function createCharacter(team = 'blue') {
       // Facing: the aim, except while climbing or mid-parkour (face the obstacle).
       st.climbW = approach(st.climbW, climbing ? 1 : 0, 16, dt);
       const faceWall = (climbing || (st.clip && (st.clip.faceUntil === undefined || st.clip.t < st.clip.faceUntil))) && wallNormal;
-      const faceYaw = faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : yaw;
+      // After a wall kick's contact, the body turns into the real launch direction.
+      const faceLaunch = !faceWall && st.clip && st.clip.launchYaw !== undefined;
+      const faceYaw = faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : faceLaunch ? st.clip.launchYaw : yaw;
       const prevFacing = st.facing;
       st.facing += wrapAngle(faceYaw - st.facing) * Math.min(1, C.turnSpeed * dt);
       st.yawRate = approach(st.yawRate, wrapAngle(st.facing - prevFacing) / Math.max(dt, 1e-4), 10, dt);
@@ -217,16 +219,19 @@ export function createCharacter(team = 'blue') {
           st.flip = -1;
           st.land = null;
           dust.emit(position, 6, 1.6, 0.5, 0.3);
-        } else if (e === 'wallJump') {
+        } else if (e === 'wallContact') {
+          // Contact moment: snap to face the wall and plant a foot on it.
           st.vaultSide = -st.vaultSide; // alternate the kicking leg
-          st.clip = { keys: WALL_KICK_CLIP, t: 0, duration: C.wallKickDuration, mirror: st.vaultSide < 0, faceUntil: 0.36, snap: true };
+          st.clip = { keys: WALL_KICK_CLIP, t: 0, duration: C.wallKickDuration, mirror: st.vaultSide < 0, faceUntil: 0.3, snap: true };
           st.flip = -1;
           st.land = null;
           st.lunge = 0.6;
-          // Snap to face the wall for the plant.
           if (wallNormal) st.facing = Math.atan2(wallNormal.x, wallNormal.z);
           st.wallHold = { anchor: position.clone(), t: 0, times: C.wallKickHold };
           if (wallNormal) dust.emit(tmpDust.copy(position).addScaledVector(wallNormal, -0.35).setY(position.y + 0.6), 6, 1.2, 0.4, 0.2);
+        } else if (e === 'wallJump' && st.clip && st.clip.keys === WALL_KICK_CLIP && launch) {
+          // The kick fired: turn toward where the impulse actually sends the body.
+          st.clip.launchYaw = Math.atan2(-launch.x, -launch.z);
         }
       }
       if (st.wasGrounded && !grounded && !st.clip) {

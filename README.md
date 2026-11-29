@@ -75,7 +75,22 @@ tuning value is in `src/movement/movementConfig.js`.
   without losing speed.
 - **Mantle:** jump at a ledge that comes within reach and you pull yourself
   up onto it. Low but deep obstacles, like big crates, are mantled from a run.
-- **Wall jump:** press Space while in the air against a wall to kick off it.
+- **Wall kick (S4 League style):** jump, get near any vertical surface (wall,
+  pillar, crate, platform side) and press Space again. Your horizontal
+  velocity is reflected off the wall's normal, part of it is kept
+  (`momentumRetention`), a push straight off the wall (`launchStrength`) and
+  a strong upward impulse (`verticalImpulse`) are added. A head-on approach
+  launches you straight back, a diagonal one launches you diagonally, and an
+  inside corner kicks you out along the corner's bisector. Surfaces are found
+  all around the body from each box's closest point (not just in front),
+  only vertical faces count, a press up to `inputBuffer` early still kicks,
+  and a wall you just drifted out of reach of still counts for
+  `contactGrace`. There is a short contact moment (`anticipation`, 35 ms) on
+  the wall before the launch, one kick per press, a tiny global `cooldown`,
+  and the same surface can't be kicked again for `sameWallDelay`, so chains
+  go wall to wall. Right after a kick, air steering is stronger
+  (`airControl`) and holding back toward the wall can't cancel the launch.
+  All values are in the `wallJump` section of `movementConfig.js`.
 
 ## Player and camera
 

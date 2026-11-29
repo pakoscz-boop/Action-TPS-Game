@@ -19,13 +19,27 @@ export const MOVEMENT_CONFIG = {
     jumpSpeed: 9,
   },
   wall: {
-    detectDistance: 0.25, // how close (beyond the body radius) a wall must be to count
+    detectDistance: 0.25, // how close (beyond the body radius) a wall must be for vaults and mantles
     maxAngle: 55, // degrees between your input and the wall for vaults and mantles
-    // Wall jump: press jump while airborne against a wall.
-    jumpOut: 8, // away from the wall
-    jumpUp: 8.5,
-    jumpCarry: 0.5, // fraction of your input direction kept in the jump
-    regrabDelay: 0.25, // seconds before the same wall can be used again
+  },
+  // S4 League-style wall kick: press jump while airborne near any vertical
+  // surface. The kick reflects your horizontal velocity off the wall, adds a
+  // push away from it and a strong upward impulse, and keeps part of your
+  // momentum, so the approach angle shapes the launch.
+  wallJump: {
+    detectDistance: 0.6, // how close (beyond the body radius) a surface must be to kick off it
+    contactGrace: 0.08, // s: a wall you just drifted out of range of still counts (detection tolerance)
+    minOverlap: 0.6, // m of the surface that must be beside the body (rules out floors, ceilings, curbs)
+    verticalImpulse: 9.5, // m/s upward speed set by the kick
+    launchStrength: 5.5, // m/s push straight away from the wall
+    momentumRetention: 0.6, // share of the reflected incoming horizontal speed kept
+    maxHorizontalSpeed: 17, // m/s cap on the launch, so chains stay controllable
+    inputBuffer: 0.12, // s: a jump press this early still kicks once a wall comes into range
+    anticipation: 0.035, // s pinned to the wall before the kick fires (the contact moment); 0 = instant
+    cooldown: 0.12, // s between any two kicks (stops double triggers)
+    sameWallDelay: 0.4, // s before the same surface can be kicked again; other walls are free (chains)
+    airControl: 1.5, // air steering multiplier right after a kick (steering back into the wall is ignored)
+    airControlTime: 0.4, // s that window lasts
   },
   parkour: {
     // Vault: run into low, thin cover to hop over it without losing speed.
