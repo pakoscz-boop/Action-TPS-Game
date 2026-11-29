@@ -149,6 +149,7 @@ export function createAnimeModel(teamColor) {
   };
   const outlineThin = outlineMaterial(0.008);
   const outlineThick = outlineMaterial(0.012);
+  const outlineFine = outlineMaterial(0.0035); // fingers
 
   const add = (parent, geo, mat, x = 0, y = 0, z = 0, { outline = 'thin', shadow = true } = {}) => {
     const m = new THREE.Mesh(geo, mat);
@@ -156,7 +157,7 @@ export function createAnimeModel(teamColor) {
     m.castShadow = shadow;
     m.receiveShadow = true;
     if (outline) {
-      const o = new THREE.Mesh(geo, outline === 'thick' ? outlineThick : outlineThin);
+      const o = new THREE.Mesh(geo, outline === 'thick' ? outlineThick : outline === 'fine' ? outlineFine : outlineThin);
       o.raycast = () => {};
       m.add(o);
     }
@@ -260,6 +261,58 @@ export function createAnimeModel(teamColor) {
     spike(len, 0.034, x, 0.1, -0.1, Math.PI + 0.35, rz);
   }
 
+  // Hands: a gloved palm, four fingers with three joints each and an
+  // opposable thumb, all driven by the hand physics in hands.js.
+  // With the arm hanging, the palm faces the body (medial = -side on X),
+  // fingers point down (-Y), the index finger is at the front (-Z).
+  // A finger curls toward the palm by rotating its joints around Z
+  // (rotation.z = -side * angle) and spreads by rotating around X.
+  const fingerGeo = new Map();
+  const segment = (r, len) => {
+    const key = `${r}:${len}`;
+    if (!fingerGeo.has(key)) fingerGeo.set(key, new THREE.CapsuleGeometry(r, Math.max(0.001, len - r), 4, 10).translate(0, -len / 2 + r * 0.5, 0));
+    return fingerGeo.get(key);
+  };
+  const FINGERS = [
+    // z offset, base y, segment lengths, radius
+    { z: -0.026, y: -0.074, len: [0.034, 0.023, 0.019], r: 0.0105 }, // index
+    { z: -0.0085, y: -0.079, len: [0.037, 0.025, 0.02], r: 0.0108 }, // middle
+    { z: 0.0085, y: -0.076, len: [0.034, 0.023, 0.019], r: 0.0102 }, // ring
+    { z: 0.025, y: -0.068, len: [0.027, 0.018, 0.016], r: 0.0092 }, // pinky
+  ];
+  const buildHand = (wrist, side) => {
+    const medial = -side;
+    // Palm and back of the hand, gloved.
+    add(wrist, new THREE.SphereGeometry(1, 18, 12).scale(0.019, 0.046, 0.039), mats.gloves, medial * 0.002, -0.038, 0);
+    add(wrist, new THREE.CylinderGeometry(0.006, 0.006, 0.05, 6).rotateX(Math.PI / 2), mats.glow, -medial * 0.017, -0.04, 0, { outline: false }); // glove light strip
+    const fingers = FINGERS.map((f) => {
+      const joints = [];
+      let parent = joint(wrist, medial * 0.002, f.y, f.z);
+      for (let k = 0; k < 3; k++) {
+        const j = k === 0 ? parent : joint(parent, 0, -f.len[k - 1], 0);
+        const r = f.r * (1 - k * 0.1);
+        // Fingerless gloves: the first segment is covered, the rest is skin.
+        add(j, segment(r, f.len[k]), k === 0 ? mats.gloves : mats.skin, 0, 0, 0, { outline: 'fine', shadow: false });
+        joints.push(j);
+        parent = j;
+      }
+      return joints;
+    });
+    // Thumb: rooted at the front of the palm, angled forward and toward the palm.
+    const thumbBase = joint(wrist, medial * 0.012, -0.022, -0.03);
+    thumbBase.rotation.set(0.75, 0, -side * 0.35);
+    const thumbLen = [0.03, 0.022, 0.019];
+    const thumb = [];
+    let parent = thumbBase;
+    for (let k = 0; k < 3; k++) {
+      const j = joint(parent, 0, k === 0 ? 0 : -thumbLen[k - 1], 0);
+      add(j, segment(0.0125 * (1 - k * 0.1), thumbLen[k]), k === 0 ? mats.gloves : mats.skin, 0, 0, 0, { outline: 'fine', shadow: false });
+      thumb.push(j);
+      parent = j;
+    }
+    return { fingers, thumb };
+  };
+
   // Arms.
   const arm = (side) => {
     const shoulder = joint(J.chest, side * 0.19, 0.17, 0);
@@ -270,9 +323,8 @@ export function createAnimeModel(teamColor) {
     add(elbow, capsule(0.04, 0.25), mats.skin, 0, -0.11, 0);
     const wrist = joint(elbow, 0, -0.24, 0);
     add(elbow, new THREE.SphereGeometry(0.043, 16, 12), mats.skin, 0, 0, 0, { outline: false }); // smooth elbow
-    add(wrist, new THREE.SphereGeometry(0.045, 18, 14).scale(0.85, 1.15, 0.7), mats.gloves, 0, -0.045, 0); // hand
-    add(wrist, new THREE.SphereGeometry(0.017, 12, 10).scale(1, 1.7, 1), mats.gloves, side * -0.036, -0.03, -0.018); // thumb
-    return { shoulder, elbow, wrist };
+    const hand = buildHand(wrist, side);
+    return { shoulder, elbow, wrist, hand };
   };
   J.armL = arm(-1);
   J.armR = arm(1);

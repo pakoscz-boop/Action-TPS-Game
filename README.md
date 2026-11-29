@@ -107,6 +107,14 @@ velocity, grounded state and movement events, never the other way round:
   small overshoot.
 - Every joint eases toward its target at its own rate (legs snappy, arms and
   head looser), so transitions never snap.
+- Hands (`src/player/hands.js`): a gloved palm, four fingers with three
+  joints each and an opposable thumb, in fingerless gloves. The animator picks
+  a hand shape for each action (relaxed while walking, a loose fist while
+  jogging, flat blades in the ninja run, open for jumps, vaults and hero
+  landings, a grip while climbing). Every finger joint is a damped spring
+  pushed by the hand's acceleration and by gravity, so fingers trail and flick
+  as the arms swing, droop when the palm faces down and bounce on landings,
+  with joint limits and the fingertips moving most.
 - Secondary motion in `src/player/effects.js`: a cloth-simulated scarf, hair
   that sways with movement, blinking, and dust puffs on landings, vaults and
   hard footfalls.
@@ -150,6 +158,7 @@ src/
   movement/movementConfig.js      every movement tuning value
   player/animeModel.js  anime character model and joint hierarchy
   player/character.js   procedural animator (gaits, jumps, landings, parkour)
+  player/hands.js       finger shapes and finger spring physics
   player/poses.js       pose library and parkour keyframe clips
   player/effects.js     scarf cloth, dust puffs
   player/thirdPersonCamera.js  over-the-shoulder camera with wall collision

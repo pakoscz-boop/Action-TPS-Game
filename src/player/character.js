@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TEAM_COLORS } from '../map/buildArena.js';
 import { createAnimeModel } from './animeModel.js';
 import { Scarf, Dust } from './effects.js';
+import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './hands.js';
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
   idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
@@ -103,6 +104,8 @@ export function createCharacter(team = 'blue') {
   }
   const hipsBaseY = J.hips.position.y;
 
+  const hands = [new HandPhysics(J.armL.hand, -1, J.armL.wrist), new HandPhysics(J.armR.hand, 1, J.armR.wrist)];
+
   const effects = new THREE.Group();
   const scarf = new Scarf(J.scarfAnchor, teamColor, model.mats.skin.gradientMap);
   const dust = new Dust();
@@ -145,6 +148,7 @@ export function createCharacter(team = 'blue') {
 
   return {
     object: model.root,
+    joints: J, // for debugging and tools
     effects, // world-space extras (scarf, dust); add to the scene
 
     update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, events = [] }) {
@@ -257,8 +261,9 @@ export function createCharacter(team = 'blue') {
       blendInto(pose, loco, groundW * st.moveW);
 
       const air = airPose(st.airVy, st.lunge);
+      let tuckW = 0;
       if (st.flip >= 0) {
-        const tuckW = Math.sin(Math.min(1, st.flip * 1.25) * Math.PI) ** 0.5;
+        tuckW = Math.sin(Math.min(1, st.flip * 1.25) * Math.PI) ** 0.5;
         scalePose(air, 1 - tuckW);
         blendInto(air, tuckPose(), tuckW);
       }
@@ -334,6 +339,7 @@ export function createCharacter(team = 'blue') {
       pose['armR.elbow'][0] += drift(tt * 1.15, 8.8) * n * 1.5;
 
       // Landing.
+      let landW = 0;
       if (st.land) {
         const L = st.land;
         L.t += dt / L.duration;
@@ -345,10 +351,12 @@ export function createCharacter(team = 'blue') {
           const w = attack * release * release * (3 - 2 * release) * L.strength * (L.hard ? 1 - 0.55 * st.moveW : 1);
           scalePose(pose, 1 - w);
           blendInto(pose, L.hard ? landHardPose() : landSoftPose(), w);
+          landW = L.hard ? w : -w;
         }
       }
 
       // Parkour clips (vault, mantle) override most of the body.
+      let clipW = 0;
       if (st.clip) {
         const K = st.clip;
         K.t += dt / K.duration;
@@ -359,6 +367,7 @@ export function createCharacter(team = 'blue') {
           const w = Math.min(1, K.t / 0.08) * (K.t < 0.72 ? 1 : 1 - (K.t - 0.72) / 0.28);
           scalePose(pose, 1 - w);
           blendInto(pose, clipPose, w);
+          clipW = w;
         }
       }
 
@@ -390,6 +399,19 @@ export function createCharacter(team = 'blue') {
         }
       }
 
+      // Hands: pick a shape from what the body is doing; the finger physics
+      // adds the motion (trailing, flicking, drooping, bouncing).
+      const hs0 = emptyShape();
+      blendShape(hs0, HAND_SHAPES.relaxed, groundW * (1 - st.moveW) + groundW * st.moveW * gait.walk);
+      blendShape(hs0, HAND_SHAPES.fist, groundW * st.moveW * gait.jog);
+      blendShape(hs0, HAND_SHAPES.blade, groundW * st.moveW * gait.sprint);
+      blendShape(hs0, HAND_SHAPES.open, st.airW);
+      lerpShape(hs0, HAND_SHAPES.tuck, tuckW * st.airW);
+      lerpShape(hs0, HAND_SHAPES.grip, st.climbW);
+      if (landW > 0) lerpShape(hs0, HAND_SHAPES.open, landW); // hand slapped on the ground
+      else if (landW < 0) lerpShape(hs0, HAND_SHAPES.relaxed, -landW * 0.5);
+      lerpShape(hs0, HAND_SHAPES.open, clipW);
+
       // Hair: a spring that trails behind movement and bounces with the body.
       const hairTarget = THREE.MathUtils.clamp(fwd * 0.018 - st.accF * 0.004 + (grounded ? 0 : -velocity.y * 0.012), -0.25, 0.4);
       const hairSide = THREE.MathUtils.clamp(-right * 0.012 + st.yawRate * 0.03, -0.25, 0.25);
@@ -412,6 +434,11 @@ export function createCharacter(team = 'blue') {
       J.face.material.map = st.blinkLeft > 0 ? J.faceTextures.closed : J.faceTextures.open;
 
       model.root.updateMatrixWorld(true);
+      for (let i = 0; i < 2; i++) {
+        // The hands are never perfectly in sync.
+        const shape = { curl: hs0.curl + (i ? 0.03 : -0.02), spread: hs0.spread, thumb: hs0.thumb };
+        hands[i].update(dt, shape);
+      }
       scarf.update(dt, st.facing, st.time);
       dust.update(dt);
     },
