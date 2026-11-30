@@ -196,6 +196,27 @@ Camera values live in `CAMERA_CONFIG`.
 | 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
 | Esc | Release mouse |
 
+### Touch (phones and tablets)
+
+On a touch screen the game shows on-screen controls (`src/controls/touchControls.js`).
+They feed the same input the keyboard does, so movement physics are identical.
+Every finger is tracked separately: move, look, jump and dash all at once.
+
+| Control | Action |
+| ------- | ------ |
+| Tap the menu | Start (asks for fullscreen; landscape works best) |
+| Left side: thumb stick | Move. It appears where your thumb lands. A light push walks, a normal push runs, a full push sprints |
+| Flick the stick twice the same way | Dash that way (the stick version of double-tapping a key) |
+| Right side: drag | Look |
+| JUMP | Jump, or wall kick mid-air. Slide the thumb while holding it to keep aiming |
+| DASH | Dash toward the stick (forward with no input). Also aims while sliding |
+| RUN | Sprint on / off |
+| ❚❚ / ⟲ (top right) | Pause / respawn |
+
+Layout, sizes, sensitivity, deadzone and the walk/sprint thresholds are all in
+`TOUCH_CONFIG`. Add `?touch=1` to the URL to force the touch controls on (they
+then work with a mouse too, for testing on a desktop), or `?touch=0` to hide them.
+
 Slides and horizontal wall runs are next, following the movement plan.
 
 ## Code layout
@@ -207,6 +228,7 @@ src/
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
   controls/explorer.js  input and modes (player, overview, free fly)
+  controls/touchControls.js  on-screen stick, look and buttons for touch screens
   movement/movementController.js  all player physics: run, jump, dash, vault, mantle, wall jump
   movement/movementConfig.js      every movement tuning value
   player/animeModel.js  anime character model and joint hierarchy
