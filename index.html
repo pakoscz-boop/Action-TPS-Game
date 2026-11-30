@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Arena Map Viewer</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -18,8 +20,18 @@
     <div id="overlay">
       <div class="panel">
         <h1 id="overlay-title"></h1>
-        <p class="sub">Click anywhere to play. If the mouse does not lock, hold a mouse button and drag to look.</p>
-        <table>
+        <p class="sub desktop-only">Click anywhere to play. If the mouse does not lock, hold a mouse button and drag to look.</p>
+        <p class="sub touch-only">Tap anywhere to play. Best in landscape.</p>
+        <table class="touch-only">
+          <tr><td>Left thumb</td><td>Move stick: light push walks, full push sprints</td></tr>
+          <tr><td>Flick twice</td><td>Dash in that direction</td></tr>
+          <tr><td>Right thumb</td><td>Drag anywhere to look</td></tr>
+          <tr><td>JUMP</td><td>Jump, or wall kick off a wall mid-air (slide to aim while holding)</td></tr>
+          <tr><td>DASH</td><td>Dash toward the stick (once in the air)</td></tr>
+          <tr><td>RUN</td><td>Sprint on / off</td></tr>
+          <tr><td>❚❚ / ⟲</td><td>Pause / respawn</td></tr>
+        </table>
+        <table class="desktop-only">
           <tr><td>Mouse</td><td>Look</td></tr>
           <tr><td>W A S D</td><td>Move</td></tr>
           <tr><td>Shift</td><td>Sprint / fast fly</td></tr>

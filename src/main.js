@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { arenaLayout } from './map/arenaLayout.js';
 import { buildArena } from './map/buildArena.js';
 import { Explorer } from './controls/explorer.js';
+import { TouchControls, TOUCH_CONFIG, touchControlsWanted } from './controls/touchControls.js';
 import { createCharacter } from './player/character.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
@@ -56,10 +57,30 @@ const hud = {
 };
 document.getElementById('map-name').textContent = arena.name;
 document.getElementById('overlay-title').textContent = arena.name;
-document.getElementById('overlay').addEventListener('click', () => explorer.start());
 
 const explorer = new Explorer(camera, renderer.domElement, arena, () => {
   document.body.classList.toggle('locked', explorer.locked);
+});
+
+// Touch screens get on-screen controls that feed the same input as the keys.
+const touch = touchControlsWanted()
+  ? new TouchControls(explorer, {
+      pause: () => explorer.pause(),
+      respawn: () => explorer.teleport(arena.spawns.blue[0]),
+    })
+  : null;
+if (touch) explorer.onRelease = () => touch.release();
+
+// Remember whether the last press was a finger, so tapping the menu starts
+// touch play (no pointer lock) while a mouse click still locks the mouse.
+let lastPointer = 'mouse';
+addEventListener('pointerdown', (e) => (lastPointer = e.pointerType), true);
+document.getElementById('overlay').addEventListener('click', () => {
+  const byTouch = !!touch && (lastPointer !== 'mouse' || touch.mouseDrives);
+  if (byTouch && TOUCH_CONFIG.fullscreenOnStart && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
+  }
+  explorer.start(byTouch);
 });
 
 const character = createCharacter('blue');
@@ -146,3 +167,4 @@ window.arena = arena;
 window.explorer = explorer;
 window.camera = camera;
 window.character = character;
+window.touch = touch;

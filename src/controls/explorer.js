@@ -34,6 +34,10 @@ export class Explorer {
     this.dashQueued = false;
     this.lastTap = { code: null, time: -1 }; // for double-tap dash
     this.keys = new Set();
+    // Analog input from on-screen touch controls (src/controls/touchControls.js).
+    // moveX/moveY: stick, -1..1, right/forward. Merged with the keys below, so
+    // both feed the same movement controller.
+    this.virtual = { moveX: 0, moveY: 0, sprint: false, walk: false, jumpHeld: false };
     this.locked = false;
     this.overviewAngle = 0.6;
     this.accumulator = 0;
@@ -56,17 +60,44 @@ export class Explorer {
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.mode === 'overview') return;
       if (this.dragLook && !this.dragging) return;
-      this.yaw -= e.movementX * EXPLORER_CONFIG.lookSensitivity;
-      this.pitch -= e.movementY * EXPLORER_CONFIG.lookSensitivity;
-      this.pitch = THREE.MathUtils.clamp(this.pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      const s = EXPLORER_CONFIG.lookSensitivity;
+      this.look(e.movementX * s, e.movementY * s);
     });
     addEventListener('keydown', (e) => this.onKey(e, true));
     addEventListener('keyup', (e) => this.onKey(e, false));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => {
+      this.keys.clear();
+      this.onRelease?.();
+    });
   }
 
-  start() {
+  // Turn the aim by a number of radians (mouse and touch both land here).
+  look(dx, dy) {
+    if (!this.locked || this.mode === 'overview') return;
+    this.yaw -= dx;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+  }
+
+  pressJump() {
+    if (this.locked) this.jumpQueued = true;
+  }
+
+  pressDash() {
+    if (this.locked) this.dashQueued = true;
+  }
+
+  // Leave play mode and show the menu (Esc on desktop, the pause button on touch).
+  pause() {
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.dragLook = false;
+    this.setActive(false);
+  }
+
+  // touch: started from a finger, so skip pointer lock (phones have no mouse
+  // to lock, and the touch layer does the looking).
+  start(touch = false) {
     if (this.locked) return;
+    if (touch) return this.startDragLook();
     try {
       const req = this.dom.requestPointerLock();
       if (req && req.catch) req.catch(() => this.startDragLook());
@@ -86,7 +117,10 @@ export class Explorer {
       // First click: spawn the player on the Blue deck.
       this.teleport(this.arena.spawns.blue[0]);
     }
-    if (!active) this.keys.clear();
+    if (!active) {
+      this.keys.clear();
+      this.onRelease?.();
+    }
     this.onChange();
   }
 
@@ -152,10 +186,29 @@ export class Explorer {
     return this.movement.grounded;
   }
 
-  wishDir() {
+  // Forward / right input, -1..1: keys, plus the touch stick.
+  moveAxes() {
     const k = this.keys;
-    const f = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-    const r = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    const v = this.virtual;
+    const f = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + v.moveY;
+    const r = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + v.moveX;
+    return { f, r };
+  }
+
+  get sprintHeld() {
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.virtual.sprint;
+  }
+
+  get walkHeld() {
+    return this.keys.has('KeyC') || this.virtual.walk;
+  }
+
+  get jumpHeld() {
+    return this.keys.has('Space') || this.virtual.jumpHeld;
+  }
+
+  wishDir() {
+    const { f, r } = this.moveAxes();
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     return forward.multiplyScalar(f).addScaledVector(right, r).normalize();
@@ -187,11 +240,9 @@ export class Explorer {
 
   stepFly(dt) {
     const c = EXPLORER_CONFIG.fly;
-    const speed = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') ? c.fastSpeed : c.speed;
-    const k = this.keys;
-    const f = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-    const r = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
-    const u = (k.has('Space') ? 1 : 0) - (k.has('KeyC') ? 1 : 0);
+    const speed = this.sprintHeld ? c.fastSpeed : c.speed;
+    const { f, r } = this.moveAxes();
+    const u = (this.jumpHeld ? 1 : 0) - (this.keys.has('KeyC') ? 1 : 0);
     const look = new THREE.Vector3();
     this.camera.getWorldDirection(look);
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).negate();
@@ -202,9 +253,9 @@ export class Explorer {
   stepWalk(dt) {
     this.movement.step(dt, {
       wish: this.wishDir(),
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      walk: this.keys.has('KeyC'),
-      jumpHeld: this.keys.has('Space'),
+      sprint: this.sprintHeld,
+      walk: this.walkHeld,
+      jumpHeld: this.jumpHeld,
       jumpPressed: this.jumpQueued,
       dashPressed: this.dashQueued,
       facing: new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)),
