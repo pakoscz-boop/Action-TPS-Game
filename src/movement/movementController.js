@@ -175,11 +175,20 @@ export class MovementController {
       const startedGrounded = this.grounded;
       // Vault / mantle: only on a (buffered) jump press with an obstacle or
       // ledge in front. Without the press you just run into it.
-      if (this.parkourBuffer > 0 && this.regrab <= 0 && this.tryParkour(input)) {
-        this.parkourBuffer = 0;
-        this.kickBuffer = 0;
-        this.traverseStep(dt);
-        return;
+      if (this.parkourBuffer > 0 && this.regrab <= 0) {
+        const result = this.tryParkour(input);
+        if (result === true) {
+          this.parkourBuffer = 0;
+          this.kickBuffer = 0;
+          this.traverseStep(dt);
+          return;
+        }
+        if (result === 'approach') {
+          // Pressed a little early while running at it: keep running (no
+          // jump) and vault from the plant distance, like a real vault.
+          this.parkourBuffer = Math.max(this.parkourBuffer, 2 * dt);
+          input = { ...input, jumpPressed: false, jumpHeld: false };
+        }
       }
       this.moveStep(dt, input);
       // Wall kick: a buffered airborne jump press near any kickable surface.
@@ -458,6 +467,16 @@ export class MovementController {
     if (!dir) return false;
     const ledge = this.findLedge(dir, airborne);
     if (!ledge) return false;
+    const towards = -(this.velocity.x * ledge.normal.x + this.velocity.z * ledge.normal.z);
+    if (!airborne && towards > P.approachMinSpeed && ledge.dist - this.config.body.radius > P.plantDistance) {
+      // Only run up to it if the ground carries on to the plant point
+      // (otherwise, e.g. at the end of a dumpster, go from here).
+      const run = ledge.dist - this.config.body.radius - P.plantDistance;
+      const gx = this.position.x - ledge.normal.x * run;
+      const gz = this.position.z - ledge.normal.z * run;
+      const g = this.groundBelow(gx, gz, this.position.y + this.config.body.stepHeight, this.config.body.stepHeight * 2);
+      if (g !== null) return 'approach';
+    }
     const reach = ledge.top - this.position.y;
     const vault = ledge.depth <= P.vaultMaxDepth && reach <= P.vaultMaxHeight;
     return this.startTraverse(vault ? 'vault' : 'mantle', ledge, input);
@@ -474,18 +493,24 @@ export class MovementController {
     const top = ledge.top;
     const T = { type, t: 0, u: 0, normal: n.clone(), top, p0 };
     if (type === 'vault') {
-      // Over the obstacle and down the far side, keeping the run speed.
-      const speed = Math.max(P.vaultMinForwardSpeed, into);
+      // Two styles, picked by how fast you come in: a fast vault (both
+      // hands on the top, legs swung over together low along the
+      // obstacle, run speed kept) or, slower, a step-over (hands plant,
+      // one foot steps up and over, about walking speed after).
+      const fast = into >= P.fastVaultSpeed;
+      T.style = fast ? 'fast' : 'slow';
+      const speed = fast ? Math.max(P.vaultMinForwardSpeed, into) : Math.max(P.slowVaultExitSpeed, into);
       // Faster vaults carry further before touching down.
       const far = ledge.contact.clone().addScaledVector(n, -(ledge.depth + C.body.radius + P.vaultLanding + speed * P.vaultCarry));
       const ground = this.groundBelow(far.x, far.z, top + 0.5, 30);
       far.y = ground !== null && ground > top - P.vaultMaxDrop ? ground : top - P.vaultMaxDrop;
       if (!this.fits(far)) return false;
       const dist = Math.hypot(far.x - p0.x, far.z - p0.z);
-      T.duration = THREE.MathUtils.clamp(dist / speed, P.vaultTime[0], P.vaultTime[1]);
+      T.duration = fast ? THREE.MathUtils.clamp(dist / speed, P.vaultTime[0], P.vaultTime[1]) : P.slowVaultTime;
       T.p1 = far;
       // Cubic Bezier heights chosen so the path's middle clears top + clearance.
-      T.peak = (top + P.vaultClearance - 0.125 * (p0.y + far.y)) / 0.75;
+      const clearance = fast ? P.vaultClearance : P.slowVaultClearance;
+      T.peak = (top + clearance - 0.125 * (p0.y + far.y)) / 0.75;
       T.exit = along.addScaledVector(n, -speed);
       T.exit.y = 0;
     } else {
@@ -520,8 +545,8 @@ export class MovementController {
     T.u = u;
     const p = this.position;
     if (T.type === 'vault') {
-      // Horizontal: steady; vertical: cubic Bezier over the top.
-      const e = u;
+      // Horizontal: steady for a fast vault; a step-over lingers over the top.
+      const e = T.style === 'slow' ? u * u * (3 - 2 * u) * 0.6 + u * 0.4 : u;
       p.x = T.p0.x + (T.p1.x - T.p0.x) * e;
       p.z = T.p0.z + (T.p1.z - T.p0.z) * e;
       const a = 1 - u;

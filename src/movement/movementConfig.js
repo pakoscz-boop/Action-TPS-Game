@@ -63,14 +63,20 @@ export const MOVEMENT_CONFIG = {
   parkour: {
     detectDistance: 1.0, // how far in front (beyond the body radius) an obstacle can be when you press
     inputBuffer: 0.15, // s: a jump press this early still triggers once a ledge comes into range
+    plantDistance: 0.35, // when running at it, the move starts this close (pressing earlier keeps you running until here)
+    approachMinSpeed: 2, // m/s toward the obstacle for that run-up wait; slower presses start at once
     vaultMaxHeight: 1.55, // top of the obstacle above your feet
     vaultMaxDepth: 1.6, // thicker obstacles are mantled onto instead
-    vaultClearance: -0.4, // root (standing-feet) height over the top at mid-vault; negative because the legs tuck up, so the real feet still clear it
+    vaultClearance: -0.5, // root (standing-feet) height over the top at mid-vault; negative because the legs tuck up, so the real feet still clear it
     vaultLanding: 0.35, // extra distance past the far side where you land
     vaultCarry: 0.08, // s of run speed added to the landing distance (fast vaults fly further)
     vaultMaxDrop: 1.4, // if the ground beyond is lower, the vault ends airborne at this drop and you fall
     vaultMinForwardSpeed: 6, // forward speed through the vault (faster runs keep their speed)
-    vaultTime: [0.24, 0.55], // s, min and max vault duration (set by distance / speed)
+    vaultTime: [0.3, 0.5], // s, min and max fast-vault duration (set by distance / speed)
+    fastVaultSpeed: 5, // m/s into the obstacle at or above which you fast-vault; slower is a step-over
+    slowVaultTime: 0.8, // s for a step-over vault
+    slowVaultClearance: -0.1, // root height over the top for a step-over (a foot goes on the top)
+    slowVaultExitSpeed: 3, // m/s after a step-over
     groundMantleMax: 2.5, // ledge height reachable with a mantle from standing
     mantleReach: 1.4, // ledge height above the feet you can grab while airborne
     mantleStepIn: 0.45, // how far onto the top you step

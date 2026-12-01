@@ -114,8 +114,13 @@ tuning value is in `src/movement/movementConfig.js`.
   `climb.enabled` in the config).
 - **Vault and mantle are on Space.** Next to an obstacle or ledge in front
   of you (within `parkour.detectDistance`), press Space. Low, thin obstacles
-  (up to 1.55 m high, 1.6 m deep) are **vaulted**: a one-handed speed vault
-  over the top and down the far side, keeping your run speed. Deep or taller
+  (up to 1.55 m high, 1.6 m deep) are **vaulted**, chase-game style: at a
+  run it is a fast vault (both hands slap onto the top, the legs tuck and
+  sweep over together past one side, low along the obstacle, and you land
+  leaning forward and keep your speed); slower than `fastVaultSpeed` it is a
+  step-over (hands plant, one foot steps onto the top and over). Pressing
+  early while running at it keeps you running and starts the vault at the
+  plant distance, right at the obstacle. Deep or taller
   ones are **mantled**: hands on the edge, pull, press up with the knee
   driving onto the top, step in. From standing you can mantle ledges up to
   2.5 m; in the air, anything within 1.4 m above your feet. A press up to

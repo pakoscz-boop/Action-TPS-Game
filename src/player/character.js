@@ -6,7 +6,7 @@ import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './h
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
   idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
-  VAULT_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP, DASH_CLIP, BACKDASH_CLIP,
+  VAULT_CLIP, VAULT_STEP_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP, DASH_CLIP, BACKDASH_CLIP,
 } from './poses.js';
 
 // Player character: the anime model plus a procedural animator. Animation is
@@ -265,9 +265,9 @@ export function createCharacter(team = 'blue') {
           // traversal plus a short recovery after it.
           const pathTime = traverse ? traverse.duration : e === 'vault' ? C.vaultDuration : C.mantleDuration;
           st.clip = {
-            keys: e === 'vault' ? VAULT_CLIP : MANTLE_CLIP,
+            keys: e === 'mantle' ? MANTLE_CLIP : traverse && traverse.style === 'slow' ? VAULT_STEP_CLIP : VAULT_CLIP,
             t: 0,
-            duration: pathTime * C.traverseRecovery,
+            duration: pathTime * (traverse && traverse.style === 'slow' ? 1.15 : C.traverseRecovery),
             mirror: e === 'vault' && st.vaultSide < 0,
             snap: true,
           };
