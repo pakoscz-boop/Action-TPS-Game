@@ -133,9 +133,9 @@ velocity, grounded state and movement events, never the other way round:
 
 - Gaits blend by speed. Walking and normal WASD movement use a light, agile
   fighting stance built for dodging: up on the balls of the feet with a
-  springy bounce on every step, quick short steps with the feet apart, a loose
-  guard (lead fist out at chin height, rear fist by the cheek, relaxed fists)
-  and the upper body weaving side to side. Normal speed is a faster, springier
+  springy bounce on every step, quick short steps with the feet apart, and
+  free, relaxed arms that swing opposite the legs (elbows bending more on the
+  forward swing, open hands trailing, the chest counter-rotating). Normal speed is a faster, springier
   version tipped into the movement. Sprinting is the anime ninja run. The
   stance foot is kept planted by lowering the hips to match the bent knees.
 - Body language: legs turn toward the movement direction while the upper body

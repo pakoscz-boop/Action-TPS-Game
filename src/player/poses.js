@@ -337,36 +337,25 @@ function plantFeet(p) {
 // Keep a foot roughly level with the ground whatever the leg angle.
 const levelFoot = (hipsX, hip, knee) => -(hipsX + hip + knee);
 
-// Light, agile guard for the upper body while moving: loose and ready to
-// slip a hit rather than block it. Shoulders only partly turned, hands up
-// but relaxed (lead fist around chin height out in front, rear fist near the
-// cheek), elbows soft, and the torso weaving gently side to side with the
-// steps so the head never sits still on one line. bob scales the motion.
-function guardUpper(phase, bob) {
-  const s = Math.sin(phase);
-  const c2 = Math.cos(2 * phase - 0.4); // twice per cycle: once per step
-  const sa = Math.sin(phase - ARM_LAG);
-  const weave = Math.sin(phase - 0.6); // side to side, trailing the steps
-  return {
-    spineZ: 0.07 * weave * bob,
-    chest: [0.02 + 0.02 * c2 * bob, -0.24 + 0.08 * sa * bob, 0.04 * weave * bob],
-    neck: [0.05 - 0.025 * c2 * bob, 0.18 - 0.05 * sa * bob, -0.03 * weave * bob],
-    head: [-0.03, 0.04, -0.02 * weave * bob],
-    // Lead hand: out in front around chin height, ready to jab or parry.
-    'armL.shoulder': [0.95 + 0.1 * sa * bob, -0.3, -0.22 - 0.04 * weave * bob],
-    'armL.elbow': 1.55 - 0.12 * sa * bob,
-    'armL.wrist': [-0.1 + 0.08 * c2 * bob, 0.8, 0.05],
-    // Rear hand: near the cheek, elbow relaxed, not clamped to the ribs.
-    'armR.shoulder': [0.8 - 0.08 * sa * bob, 0.7, 0.16 + 0.04 * weave * bob],
-    'armR.elbow': 2.05 + 0.1 * sa * bob,
-    'armR.wrist': [-0.15 - 0.08 * c2 * bob, -0.8, -0.1],
-  };
-}
-
-function withGuard(base, phase, bob) {
-  const { spineZ, ...upper } = guardUpper(phase, bob);
-  for (const [k, v] of Object.entries(upper)) base[k] = Array.isArray(v) ? v : [v, 0, 0];
-  base.spine = [base.spine[0], base.spine[1], base.spine[2] + spineZ];
+// Free, natural arm swing for walking and jogging (no guard): each arm
+// swings opposite its leg and trails it slightly, elbows bend more on the
+// forward swing, hands follow late, the chest counter-rotates against the
+// hips, and the shoulders hang loose and a little out from the body.
+// amp: swing size (radians); bend: resting elbow bend.
+function withFreeArms(base, phase, amp, bend) {
+  const a = legCurve(phase - ARM_LAG); // >0 while the left leg is forward
+  const e = Math.sin(phase - ELBOW_LAG);
+  const h = Math.sin(phase - HAND_LAG);
+  const L = -a * amp; // left arm back while the left leg is forward
+  const R = a * amp * RIGHT_ARM;
+  base['armL.shoulder'] = [L + 0.04, 0.06 * a, -0.13 - 0.03 * Math.abs(a)];
+  base['armR.shoulder'] = [R + 0.04, 0.06 * a, 0.12 + 0.03 * Math.abs(a)];
+  base['armL.elbow'] = [bend + 0.35 * amp * Math.max(0, -e) + 0.08 * amp, 0, 0];
+  base['armR.elbow'] = [bend + 0.35 * amp * RIGHT_ARM * Math.max(0, e) + 0.08 * amp, 0, 0];
+  base['armL.wrist'] = [-0.05 + 0.15 * h, 0.1, 0];
+  base['armR.wrist'] = [-0.05 - 0.15 * h, -0.1, 0];
+  base.chest = [0.02, base.chest[1] - 0.12 * amp * a, base.chest[2]];
+  base.neck = [0.04, base.neck[1] + 0.07 * amp * a, base.neck[2]];
   return base;
 }
 
@@ -375,7 +364,7 @@ const spring = (phase, amount) => amount * Math.abs(Math.sin(phase)) ** 0.7;
 
 // Light stance walk (slow walk): up on the balls of the feet, knees soft and
 // springy, feet staying apart and never crossing, quick short steps with a
-// little bounce on each one, loose guard and a gentle weave.
+// little bounce on each one, arms swinging freely.
 export function walkPose(phase) {
   const s = Math.sin(phase);
   const c = Math.cos(phase);
@@ -397,13 +386,13 @@ export function walkPose(phase) {
     'legL.ankle': levelFoot(hipsX, hipL, kneeL) - 0.32 - 0.2 * lift(0),
     'legR.ankle': levelFoot(hipsX, hipR, kneeR) - 0.32 - 0.2 * lift(Math.PI),
   }));
-  withGuard(p, phase, 1);
+  withFreeArms(p, phase, 0.38, 0.28);
   p.height += 0.03 + spring(phase, 0.035); // raised heels, then the bounce
   return p;
 }
 
 // Light combat advance (normal WASD speed): fast, springy steps on the balls
-// of the feet, body tipped into the movement, loose guard bobbing and weaving
+// of the feet, body tipped into the movement, arms swinging freely
 // with the footwork.
 export function jogPose(phase) {
   const s = Math.sin(phase);
@@ -425,7 +414,7 @@ export function jogPose(phase) {
     'legL.ankle': 0.6 * levelFoot(hipsX, hipL, kneeL) - 0.3 - 0.3 * Math.max(0, -s),
     'legR.ankle': 0.6 * levelFoot(hipsX, hipR, kneeR) - 0.3 - 0.3 * Math.max(0, s),
   }));
-  withGuard(p, phase, 1.6);
+  withFreeArms(p, phase, 0.75, 0.75);
   p.neck[0] += 0.2; // lift the eyes against the forward lean
   p.height += 0.03 + spring(phase, 0.05);
   return p;

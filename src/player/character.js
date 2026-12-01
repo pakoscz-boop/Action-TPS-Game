@@ -525,7 +525,7 @@ export function createCharacter(team = 'blue') {
       // adds the motion (trailing, flicking, drooping, bouncing).
       const hs0 = emptyShape();
       blendShape(hs0, HAND_SHAPES.relaxed, groundW * (1 - st.moveW));
-      blendShape(hs0, HAND_SHAPES.fist, groundW * st.moveW * (gait.walk + gait.jog)); // loose fists in the light guard
+      blendShape(hs0, HAND_SHAPES.relaxed, groundW * st.moveW * (gait.walk + gait.jog)); // loose, open hands swinging freely
       blendShape(hs0, HAND_SHAPES.blade, groundW * st.moveW * gait.sprint);
       blendShape(hs0, HAND_SHAPES.open, st.airW);
       lerpShape(hs0, HAND_SHAPES.tuck, tuckW * st.airW);
