@@ -4,6 +4,18 @@ A browser-based third-person arena shooter built around fast, skill-based
 movement (wall runs, dashes, wall-jump chains). Built with
 [Three.js](https://threejs.org/) and [Vite](https://vitejs.dev/).
 
+## Play it
+
+**[Play in the browser](https://pakoscz-boop.github.io/Action-TPS-Game/)**
+(GitHub Pages, served from `docs/index.html`). Or download
+[`docs/index.html`](docs/index.html) and double-click it; it runs offline.
+
+To refresh the playable build after changes:
+
+```bash
+npm run build:single && cp dist/crossfire-yard.html docs/index.html
+```
+
 ## Running it
 
 ```bash
