@@ -99,7 +99,7 @@ timer.connect(document);
 let hudTimer = 0;
 renderer.setAnimationLoop((timestamp) => {
   timer.update(timestamp);
-  const dt = Math.min(timer.getDelta(), 0.1);
+  const dt = Math.min(timer.getDelta(), 0.1) * explorer.timeScale;
   const time = timer.getElapsed();
   explorer.update(dt, time);
   const playing = explorer.mode === 'walk';
@@ -124,7 +124,9 @@ renderer.setAnimationLoop((timestamp) => {
   }
   if (playing) {
     const speed = Math.hypot(explorer.velocity.x, explorer.velocity.z);
-    const camDist = tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed });
+    const camDist = explorer.freeLook
+      ? tpsCamera.orbit(dt, { position: explorer.position, ...explorer.orbit }) + 1 // orbit never hides the character
+      : tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed });
     character.object.visible = camDist > CAMERA_CONFIG.hideCharacterBelow;
     character.effects.visible = character.object.visible;
   }
@@ -135,7 +137,8 @@ renderer.setAnimationLoop((timestamp) => {
   if (hudTimer <= 0) {
     hudTimer = 0.1;
     const s = explorer.status;
-    hud.mode.textContent = MODE_LABELS[s.mode] ?? s.mode;
+    document.body.classList.toggle('freelook', explorer.freeLook);
+    hud.mode.textContent = (explorer.freeLook ? 'free look' : MODE_LABELS[s.mode] ?? s.mode) + (explorer.timeScale !== 1 ? ' · slow-mo' : '');
     hud.pos.textContent = s.position;
     hud.speed.textContent = `${s.speed} m/s`;
   }

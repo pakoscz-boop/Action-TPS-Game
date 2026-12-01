@@ -26,3 +26,4 @@ body.locked #overlay { display: none; }
 .swatch.cover { background: #f0b54a; }
 .swatch.blue { background: #3d7bff; }
 .swatch.red { background: #ff4141; }
+body.freelook #crosshair { display: none; }

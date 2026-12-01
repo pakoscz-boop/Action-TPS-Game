@@ -13,6 +13,10 @@ export const EXPLORER_CONFIG = {
   walk: { eyeHeight: 1.6 }, // free-fly teleport height
   overview: { radius: 72, height: 46, speed: 0.05 },
   fixedStep: 1 / 120,
+  // Free-look camera (V toggles, or hold Left Alt): the mouse orbits the
+  // camera around the player while movement and aim stay where they were.
+  freeLook: { minDistance: 1.2, maxDistance: 9, startDistance: 3.4, zoomStep: 0.0015 },
+  slowMotion: 0.25, // time scale while slow motion (T) is on
 };
 
 const MODES = ['overview', 'fly', 'walk'];
@@ -33,6 +37,9 @@ export class Explorer {
     this.jumpQueued = false;
     this.dashQueued = false;
     this.lastTap = { code: null, time: -1 }; // for double-tap dash
+    this.freeLookToggle = false;
+    this.orbit = { yaw: 0, pitch: -0.2, distance: EXPLORER_CONFIG.freeLook.startDistance };
+    this.timeScale = 1;
     this.keys = new Set();
     this.locked = false;
     this.overviewAngle = 0.6;
@@ -56,10 +63,26 @@ export class Explorer {
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.mode === 'overview') return;
       if (this.dragLook && !this.dragging) return;
-      this.yaw -= e.movementX * EXPLORER_CONFIG.lookSensitivity;
-      this.pitch -= e.movementY * EXPLORER_CONFIG.lookSensitivity;
+      const s = EXPLORER_CONFIG.lookSensitivity;
+      if (this.freeLook) {
+        this.orbit.yaw -= e.movementX * s;
+        this.orbit.pitch = THREE.MathUtils.clamp(this.orbit.pitch - e.movementY * s, -1.45, 1.3);
+        return;
+      }
+      this.yaw -= e.movementX * s;
+      this.pitch -= e.movementY * s;
       this.pitch = THREE.MathUtils.clamp(this.pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
     });
+    dom.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.freeLook) return;
+        e.preventDefault();
+        const f = EXPLORER_CONFIG.freeLook;
+        this.orbit.distance = THREE.MathUtils.clamp(this.orbit.distance * Math.exp(e.deltaY * f.zoomStep), f.minDistance, f.maxDistance);
+      },
+      { passive: false },
+    );
     addEventListener('keydown', (e) => this.onKey(e, true));
     addEventListener('keyup', (e) => this.onKey(e, false));
     addEventListener('blur', () => this.keys.clear());
@@ -96,12 +119,25 @@ export class Explorer {
       this.setActive(false);
       return;
     }
-    if (down && ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) e.preventDefault();
+    if (down && ['Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'AltLeft'].includes(e.code)) e.preventDefault();
+    if (!down && e.code === 'AltLeft') e.preventDefault(); // keep the browser menu bar from taking focus
+    const wasFree = this.freeLook;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
+    if (!wasFree && this.freeLook) this.startFreeLook();
     if (!down || e.repeat) return;
     if (e.code === 'Space') this.jumpQueued = true;
     if (e.code === 'KeyQ') this.dashQueued = true;
+    if (e.code === 'KeyV' && this.mode === 'walk') {
+      const was = this.freeLook;
+      this.freeLookToggle = !this.freeLookToggle;
+      if (!was && this.freeLook) this.startFreeLook();
+      this.onChange();
+    }
+    if (e.code === 'KeyT') {
+      this.timeScale = this.timeScale === 1 ? EXPLORER_CONFIG.slowMotion : 1;
+      this.onChange();
+    }
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) {
       // Double-tap a direction to dash that way.
       const now = e.timeStamp / 1000; // event time, not handling time (a slow frame must not break a tap)
@@ -146,6 +182,17 @@ export class Explorer {
     this.pitch = -0.1;
     this.movement.reset(this.position);
     this.onTeleport?.();
+  }
+
+  // Free look is on while toggled with V or while Left Alt is held (walk mode only).
+  get freeLook() {
+    return this.mode === 'walk' && (this.freeLookToggle || this.keys.has('AltLeft'));
+  }
+
+  // Start orbiting from where the shoulder camera is looking.
+  startFreeLook() {
+    this.orbit.yaw = this.yaw;
+    this.orbit.pitch = THREE.MathUtils.clamp(this.pitch - 0.15, -1.45, 1.3);
   }
 
   get grounded() {

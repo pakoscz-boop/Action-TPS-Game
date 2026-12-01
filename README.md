@@ -202,6 +202,8 @@ Camera values live in `CAMERA_CONFIG`.
 | Shift | Sprint / fast fly |
 | Space | Jump, or wall jump in the air against a wall (fly up in free fly) |
 | Q / double-tap W A S D | Dash (once in the air) |
+| V / hold Left Alt | Free look: the mouse orbits the camera 360° around the character while you keep moving in the old direction; scroll to zoom |
+| T | Slow motion (quarter speed) on/off, for watching animations |
 | C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |

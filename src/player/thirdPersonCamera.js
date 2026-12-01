@@ -17,6 +17,7 @@ export const CAMERA_CONFIG = {
   speedFov: 10, // extra FOV at full speed
   fovSpeedStart: 8, // m/s where the FOV starts widening
   fovSpeedFull: 20, // m/s where it reaches baseFov + speedFov
+  orbitHeight: 1.0, // free-look orbit center above the feet (mid body)
   hideCharacterBelow: 0.9, // hide the character if the camera gets this close
 };
 
@@ -73,6 +74,34 @@ export class ThirdPersonCamera {
       this.camera.updateProjectionMatrix();
     }
     return this.camera.position.distanceTo(this.pivot);
+  }
+
+  // Free-look orbit: centered on the body (no shoulder offset), aimed at the
+  // chest, at any yaw/pitch/distance, still pulled in by walls. Returns the
+  // camera's distance from the orbit center.
+  orbit(dt, { position, yaw, pitch, distance }) {
+    const c = CAMERA_CONFIG;
+    const target = new THREE.Vector3(position.x, position.y + c.orbitHeight, position.z);
+    if (!this.hasPivot) {
+      this.pivot.copy(target);
+      this.hasPivot = true;
+    } else {
+      this.pivot.lerp(target, 1 - Math.exp(-c.followSharpness * dt));
+    }
+    const rot = new THREE.Euler(pitch, yaw, 0, 'YXZ');
+    const back = new THREE.Vector3(0, 0, 1).applyEuler(rot);
+    this.ray.set(this.pivot, back);
+    this.ray.far = distance + c.wallPadding;
+    const hit = this.ray.intersectObjects(this.obstacles, false)[0];
+    const allowed = hit ? Math.max(0.3, hit.distance - c.wallPadding) : distance;
+    this.distance = allowed < this.distance ? allowed : this.distance + (allowed - this.distance) * Math.min(1, 10 * dt);
+    this.camera.position.copy(this.pivot).addScaledVector(back, this.distance);
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (Math.abs(this.camera.fov - c.baseFov) > 0.01) {
+      this.camera.fov += (c.baseFov - this.camera.fov) * Math.min(1, 8 * dt);
+      this.camera.updateProjectionMatrix();
+    }
+    return this.distance;
   }
 
   // Fraction (0..1) of the way from a to b that is free of geometry.
