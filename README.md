@@ -112,10 +112,19 @@ tuning value is in `src/movement/movementConfig.js`.
   momentum (a "wall dash"). Values are in the `dash` section of the config.
 - **Walls are not climbable** (climbing code stays in, switched off with
   `climb.enabled` in the config).
-- **Vault:** run into low, thin cover (up to about 1.5 m) and you hop over it
-  without losing speed.
-- **Mantle:** jump at a ledge that comes within reach and you pull yourself
-  up onto it. Low but deep obstacles, like big crates, are mantled from a run.
+- **Vault and mantle are on Space.** Next to an obstacle or ledge in front
+  of you (within `parkour.detectDistance`), press Space. Low, thin obstacles
+  (up to 1.55 m high, 1.6 m deep) are **vaulted**: a one-handed speed vault
+  over the top and down the far side, keeping your run speed. Deep or taller
+  ones are **mantled**: hands on the edge, pull, press up with the knee
+  driving onto the top, step in. From standing you can mantle ledges up to
+  2.5 m; in the air, anything within 1.4 m above your feet. A press up to
+  0.15 s early still counts (jump early and the mantle catches the ledge).
+  Without the press you simply run into the obstacle. The move follows a
+  path computed from the obstacle (`traverseStep` in the controller) and the
+  animation is timed to that same path, so hands, feet and body line up with
+  the geometry. In the air, a mantle takes priority over a wall kick when a
+  ledge is in reach.
 - **Wall kick (S4 League style):** jump, get near any vertical surface (wall,
   pillar, crate, platform side) and press Space again. Your horizontal
   velocity is reflected off the wall's normal, part of it is kept

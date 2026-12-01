@@ -423,24 +423,43 @@ export function jogPose(phase) {
 // Speed vault (one hand planted, legs swung over to the side). Authored
 // for the right hand; mirror for a left-hand vault.
 export const VAULT_CLIP = [
+  // Last step in: the vaulting hand reaches for the top, the far arm swings back.
   [0, P({
-    spine: -0.4, neck: 0.4, hips: [-0.05, 0.25, 0],
-    'armR.shoulder': [1.35, 0, 0.12], 'armR.elbow': 0.15, 'armR.wrist': -0.8,
-    'armL.shoulder': [-0.5, 0, -0.55], 'armL.elbow': 0.5,
-    'legL.hip': 1.3, 'legL.knee': -1.5, 'legR.hip': -0.25, 'legR.knee': -0.7, 'legR.ankle': -0.4,
+    spine: -0.4, neck: 0.4, hips: [-0.05, 0.2, 0],
+    'armR.shoulder': [1.25, 0, 0.1], 'armR.elbow': 0.25, 'armR.wrist': -0.7,
+    'armL.shoulder': [-0.55, 0, -0.5], 'armL.elbow': 0.5,
+    'legL.hip': 1.2, 'legL.knee': -1.35, 'legR.hip': -0.3, 'legR.knee': -0.5, 'legR.ankle': -0.5,
   })],
-  [0.42, P({
-    hips: [0, 0.95, 0.55], spine: [-0.2, 0, 0.15], chest: [0, -0.4, 0], neck: [0.25, -0.55, 0],
-    'armR.shoulder': [0.3, 0, 0.55], 'armR.elbow': 0, 'armR.wrist': -1.0,
+  // Hand planted on the top, body rising and turning sideways, knees tucking.
+  [0.24, P({
+    hips: [-0.05, 0.6, 0.3], spine: [-0.55, 0, 0.25], chest: [0, -0.25, 0.1], neck: [0.5, -0.35, 0],
+    'armR.shoulder': [0.55, 0, 0.1], 'armR.elbow': 0.05, 'armR.wrist': -1.2,
+    'armL.shoulder': [0.1, 0, -1.1], 'armL.elbow': 0.4,
+    'legL.hip': [1.45, 0, -0.35], 'legL.knee': -1.8, 'legR.hip': [1.1, 0, -0.3], 'legR.knee': -1.9,
+    'legL.ankle': -0.2, 'legR.ankle': -0.2, height: 0.04,
+  })],
+  // Over the top: side-on, legs swung through together, free arm out for balance.
+  [0.45, P({
+    hips: [0, 0.95, 0.55], spine: [-0.3, 0, 0.35], chest: [0, -0.4, 0.1], neck: [0.3, -0.55, -0.1],
+    'armR.shoulder': [0.05, 0, 0.05], 'armR.elbow': 0, 'armR.wrist': -1.3,
     'armL.shoulder': [0.5, 0, -1.55], 'armL.elbow': 0.3,
-    'legL.hip': [1.4, 0, -0.6], 'legL.knee': -1.5, 'legR.hip': [1.25, 0, -0.55], 'legR.knee': -1.75,
+    'legL.hip': [1.35, 0, -0.6], 'legL.knee': -1.2, 'legR.hip': [1.2, 0, -0.55], 'legR.knee': -1.45,
     'legL.ankle': -0.3, 'legR.ankle': -0.3, height: 0.05,
   })],
-  [0.75, P({
-    hips: [0, 0.35, 0.12], spine: -0.18, chest: [0, -0.15, 0], neck: [0.2, -0.2, 0],
-    'armR.shoulder': [-0.65, 0, 0.6], 'armR.elbow': 0.3,
-    'armL.shoulder': [0.35, 0, -0.95], 'armL.elbow': 0.4,
-    'legL.hip': 0.85, 'legL.knee': -0.6, 'legR.hip': 0.15, 'legR.knee': -0.95, 'legR.ankle': -0.3,
+  // Hand releases, body turns back forward, lead leg reaches down for the ground.
+  [0.66, P({
+    hips: [0, 0.4, 0.2], spine: -0.15, chest: [0, -0.2, 0], neck: [0.15, -0.25, 0],
+    'armR.shoulder': [-0.3, 0, 0.6], 'armR.elbow': 0.25,
+    'armL.shoulder': [0.4, 0, -1.0], 'armL.elbow': 0.4,
+    'legL.hip': 0.55, 'legL.knee': -0.35, 'legL.ankle': 0.1, 'legR.hip': 0.6, 'legR.knee': -1.3,
+  })],
+  // Touch down and run out of it.
+  [0.82, P({
+    hips: [0, 0.25, 0.08], spine: -0.22, chest: [0, -0.1, 0], neck: [0.2, -0.15, 0],
+    'armR.shoulder': [-0.6, 0, 0.45], 'armR.elbow': 0.4,
+    'armL.shoulder': [0.5, 0, -0.6], 'armL.elbow': 0.6,
+    'legL.hip': 0.8, 'legL.knee': -0.75, 'legR.hip': 0.05, 'legR.knee': -0.9, 'legR.ankle': -0.35,
+    height: -0.08,
   })],
   [1, emptyPose()],
 ];
@@ -512,21 +531,31 @@ export const JUMP_PUSH_CLIP = [
 ];
 
 export const MANTLE_CLIP = [
+  // Reach: both hands up to the edge.
   [0, P({
     spine: -0.05, neck: 0.5,
-    'armL.shoulder': [2.7, 0, -0.3], 'armR.shoulder': [2.7, 0, 0.3], 'armL.elbow': 0.4, 'armR.elbow': 0.4,
-    'legL.hip': 0.3, 'legL.knee': -0.45, 'legR.hip': 0.1, 'legR.knee': -0.3, 'legL.ankle': -0.3, 'legR.ankle': -0.3,
+    'armL.shoulder': [2.7, 0, -0.3], 'armR.shoulder': [2.7, 0, 0.3], 'armL.elbow': 0.35, 'armR.elbow': 0.35,
+    'legL.hip': 0.35, 'legL.knee': -0.5, 'legR.hip': 0.1, 'legR.knee': -0.3, 'legL.ankle': -0.3, 'legR.ankle': -0.3,
   })],
-  [0.32, P({
+  // Pull: hands on the edge at chest height, elbows bent, a knee coming up.
+  [0.2, P({
+    spine: -0.25, chest: -0.05, neck: 0.55,
+    'armL.shoulder': [1.55, 0, -0.3], 'armR.shoulder': [1.55, 0, 0.3], 'armL.elbow': 1.85, 'armR.elbow': 1.85,
+    'armL.wrist': 0.4, 'armR.wrist': 0.4,
+    'legL.hip': 0.75, 'legL.knee': -1.1, 'legR.hip': 0.25, 'legR.knee': -0.6, 'legL.ankle': -0.2, 'legR.ankle': -0.4,
+  })],
+  // Press: hips at the edge, arms pushing down, the lead knee driving onto the top.
+  [0.46, P({
     hips: -0.15, spine: -0.65, chest: -0.1, neck: 0.65,
-    'armL.shoulder': [-0.35, 0, -0.4], 'armR.shoulder': [-0.35, 0, 0.4], 'armL.elbow': 1.7, 'armR.elbow': 1.7,
-    'armL.wrist': 0.6, 'armR.wrist': 0.6,
-    'legL.hip': 1.75, 'legL.knee': -2.15, 'legR.hip': 0.95, 'legR.knee': -1.8, height: 0.05,
+    'armL.shoulder': [-0.3, 0, -0.35], 'armR.shoulder': [-0.3, 0, 0.35], 'armL.elbow': 0.9, 'armR.elbow': 0.9,
+    'armL.wrist': 0.7, 'armR.wrist': 0.7,
+    'legL.hip': 1.75, 'legL.knee': -2.15, 'legR.hip': 0.7, 'legR.knee': -1.5, height: 0.05,
   })],
-  [0.66, P({
+  // Step through and rise onto the top.
+  [0.7, P({
     spine: -0.35, neck: 0.35,
     'armL.shoulder': [0.55, 0, -0.45], 'armR.shoulder': [0.35, 0, 0.5], 'armL.elbow': 0.7, 'armR.elbow': 0.6,
-    'legL.hip': 1.1, 'legL.knee': -1.0, 'legR.hip': -0.3, 'legR.knee': -0.95, 'legR.ankle': -0.45,
+    'legL.hip': 1.0, 'legL.knee': -1.0, 'legR.hip': -0.3, 'legR.knee': -0.95, 'legR.ankle': -0.45,
   })],
   [1, emptyPose()],
 ];

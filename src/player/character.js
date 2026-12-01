@@ -54,7 +54,8 @@ export const CHARACTER_CONFIG = {
   dashClipDuration: 0.4, // load, burst, skim, catch (the burst itself is movement.dash.duration)
   backDashAngle: 2.1, // rad from the aim: dashes further back than this keep facing the aim and hop backward
   wallReach: 0.85, // how far the near arm reaches toward a wall you are airborne beside (0 = off)
-  vaultDuration: 0.5,
+  vaultDuration: 0.5, // fallbacks; normally the movement path sets the timing
+  traverseRecovery: 1.3, // vault/mantle clip length as a multiple of the path time (the rest is the landing recovery)
   mantleDuration: 0.6,
   climbCycleLength: 1.3,
   blinkEvery: [2.2, 5.5], // seconds between blinks (random in range)
@@ -208,7 +209,7 @@ export function createCharacter(team = 'blue') {
     mats: model.mats,
     effects, // world-space extras (coat cloth, dust); add to the scene
 
-    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [], dashing = false, dashDir = null, nearWall = null }) {
+    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [], dashing = false, dashDir = null, nearWall = null, traverse = null }) {
       st.time += dt;
       model.root.position.copy(position);
       // Wall kick: keep the body at the wall for the plant, then let it
@@ -260,12 +261,17 @@ export function createCharacter(team = 'blue') {
       for (const e of events) {
         if (e === 'vault' || e === 'mantle') {
           st.vaultSide = -st.vaultSide;
+          // Timed to the movement controller's path: the clip spans the
+          // traversal plus a short recovery after it.
+          const pathTime = traverse ? traverse.duration : e === 'vault' ? C.vaultDuration : C.mantleDuration;
           st.clip = {
             keys: e === 'vault' ? VAULT_CLIP : MANTLE_CLIP,
             t: 0,
-            duration: e === 'vault' ? C.vaultDuration : C.mantleDuration,
+            duration: pathTime * C.traverseRecovery,
             mirror: e === 'vault' && st.vaultSide < 0,
+            snap: true,
           };
+          st.wallHold = null;
           st.flip = -1;
           st.land = null;
           dust.emit(position, 6, 1.6, 0.5, 0.3);

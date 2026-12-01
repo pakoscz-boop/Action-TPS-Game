@@ -135,6 +135,7 @@ renderer.setAnimationLoop((timestamp) => {
       wallNormal: explorer.movement.wallNormal,
       launch: explorer.movement.launch,
       dashing: explorer.movement.dashing,
+      traverse: explorer.movement.traverse,
       dashDir: explorer.movement.dashDir,
       nearWall: explorer.movement.recentWallAge < 0.1 ? explorer.movement.recentWall : null,
       events: explorer.movement.events,

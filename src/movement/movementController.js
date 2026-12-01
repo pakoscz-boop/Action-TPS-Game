@@ -35,6 +35,8 @@ export class MovementController {
     this.recentWall = null; // last kickable surface seen, for contactGrace
     this.recentWallAge = Infinity;
     this.kickedWalls = new Map(); // collider -> s until it can be kicked again
+    this.traverse = null; // active vault/mantle: { type, u, duration, ... }
+    this.parkourBuffer = 0; // s left on a jump press that can still start a vault/mantle
     this.launch = new THREE.Vector3(); // horizontal launch direction of the last kick
     // Dash state.
     this.dashTime = 0; // s left in the current dash (0 = not dashing)
@@ -60,6 +62,8 @@ export class MovementController {
     this.recentWall = null;
     this.recentWallAge = Infinity;
     this.kickedWalls.clear();
+    this.traverse = null;
+    this.parkourBuffer = 0;
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.airDashes = this.config.dash.airDashes;
@@ -118,6 +122,14 @@ export class MovementController {
     this.tickKickTimers(dt, input);
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     if (this.grounded) this.airDashes = C.dash.airDashes;
+    if (input.jumpPressed) this.parkourBuffer = C.parkour.inputBuffer;
+    else this.parkourBuffer = Math.max(0, this.parkourBuffer - dt);
+
+    // Vault or mantle in progress: the body follows its path, nothing else runs.
+    if (this.traverse) {
+      this.traverseStep(dt);
+      return;
+    }
     if (input.dashPressed) this.tryDash(input);
 
     if (this.dashTime > 0) {
@@ -155,21 +167,19 @@ export class MovementController {
       if (!C.climb.enabled || !wall || wall.collider !== this.lastWall) this.stopClimb();
       else if (input.jumpPressed) this.beginKick(wall);
       else if (!facingWall) this.stopClimb();
-      else if (reach <= P.mantleReach) this.mantle(wall);
+      else if (reach <= P.mantleReach) this.startTraverse('mantle', this.findLedge(input.wish, true) ?? wall, input);
       else this.climbStep(dt, wall, input);
     }
 
     if (!this.climbing) {
       const startedGrounded = this.grounded;
-      // Running into low cover: vault it, or mantle onto it if it's deep.
-      if (startedGrounded && wall && facingWall && reach > C.body.stepHeight && reach <= P.vaultMaxHeight) {
-        const towardWall = -(this.velocity.x * wall.normal.x + this.velocity.z * wall.normal.z);
-        if (towardWall >= P.vaultMinSpeed || input.jumpPressed) {
-          if (wall.depth <= P.vaultMaxDepth) this.vault(wall);
-          else this.mantle(wall);
-          this.integrate(dt);
-          return;
-        }
+      // Vault / mantle: only on a (buffered) jump press with an obstacle or
+      // ledge in front. Without the press you just run into it.
+      if (this.parkourBuffer > 0 && this.regrab <= 0 && this.tryParkour(input)) {
+        this.parkourBuffer = 0;
+        this.kickBuffer = 0;
+        this.traverseStep(dt);
+        return;
       }
       this.moveStep(dt, input);
       // Wall kick: a buffered airborne jump press near any kickable surface.
@@ -182,10 +192,7 @@ export class MovementController {
         }
       }
       if (!startedGrounded && !this.grounded && wall && this.regrab <= 0) {
-        if (facingWall && reach > C.body.stepHeight && reach <= P.mantleReach) {
-          if (wall.depth <= P.vaultMaxDepth && reach <= P.vaultMaxHeight) this.vault(wall);
-          else this.mantle(wall);
-        } else if (C.climb.enabled && facingWall && reach >= C.climb.minWallHeight) this.startClimb(wall);
+        if (C.climb.enabled && facingWall && reach >= C.climb.minWallHeight) this.startClimb(wall);
       }
     }
 
@@ -380,34 +387,168 @@ export class MovementController {
     return best;
   }
 
-  // Pull up onto a ledge: rise just above the top, then move onto it.
-  mantle(wall) {
-    const C = this.config;
-    const rise = Math.max(0, wall.top - this.position.y) + C.parkour.mantleClearance;
-    this.velocity.y = Math.sqrt(2 * C.air.gravity * rise);
-    this.velocity.x = -wall.normal.x * C.parkour.mantleForwardSpeed;
-    this.velocity.z = -wall.normal.z * C.parkour.mantleForwardSpeed;
-    this.climbing = false;
-    this.grounded = false;
-    this.regrab = 0.3;
-    this.wallNormal.copy(wall.normal);
-    this.events.push('mantle');
-  }
+  // ------------------------------------------------------------ vault / mantle
+  // Parkour traversal is a scripted move along a path computed from the
+  // obstacle (not a blind hop), so the body clears it cleanly and the
+  // animation can be timed to it exactly. Physics owns the path; the
+  // animator only reads `traverse.u` (0..1) and `traverse.duration`.
 
-  // Hop over low cover, keeping (or gaining) forward speed.
-  vault(wall) {
+  // The ledge or obstacle in front: nearest face within reach that the
+  // move direction points into, with its top in climbable range.
+  findLedge(dir, airborne) {
     const C = this.config;
     const P = C.parkour;
-    const rise = Math.max(0, wall.top - this.position.y) + P.vaultClearance;
-    const forward = Math.max(P.vaultMinForwardSpeed, -(this.velocity.x * wall.normal.x + this.velocity.z * wall.normal.z));
-    // Keep sideways momentum, replace the into-wall part with the vault speed.
-    const along = tmp.set(this.velocity.x, 0, this.velocity.z).addScaledVector(wall.normal, -tmp.dot(wall.normal));
-    this.velocity.set(along.x - wall.normal.x * forward, Math.sqrt(2 * C.air.gravity * rise), along.z - wall.normal.z * forward);
+    const p = this.position;
+    const range = C.body.radius + P.detectDistance;
+    const minInto = Math.cos(THREE.MathUtils.degToRad(C.wall.maxAngle));
+    const maxReach = airborne ? P.mantleReach : P.groundMantleMax;
+    let best = null;
+    let bestScore = Infinity;
+    for (const collider of this.arena.colliders) {
+      if (collider.kind === 'floor' || collider.kind === 'pole') continue;
+      const { box } = collider;
+      const reach = box.max.y - p.y;
+      if (reach > maxReach || reach < (airborne ? -0.4 : C.body.stepHeight)) continue;
+      if (box.min.y > p.y + C.body.height + 0.6) continue; // overhead and out of reach
+      // Too small to put a hand or foot on (posts, thin rails).
+      if (Math.min(box.max.x - box.min.x, box.max.z - box.min.z) < 0.25 && Math.max(box.max.x - box.min.x, box.max.z - box.min.z) < 0.5) continue;
+      const cx = THREE.MathUtils.clamp(p.x, box.min.x, box.max.x);
+      const cz = THREE.MathUtils.clamp(p.z, box.min.z, box.max.z);
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > range || d < 1e-6) continue;
+      const normal = new THREE.Vector3(dx / d, 0, dz / d);
+      const into = -(dir.x * normal.x + dir.z * normal.z);
+      if (into < minInto) continue;
+      const score = d - into * 0.3;
+      if (score >= bestScore) continue;
+      bestScore = score;
+      const depth = Math.abs(normal.x) > Math.abs(normal.z) ? box.max.x - box.min.x : box.max.z - box.min.z;
+      best = { collider, normal, top: box.max.y, depth, contact: new THREE.Vector3(cx, box.max.y, cz), dist: d };
+    }
+    return best;
+  }
+
+  // Would the body fit standing at `pos` (feet)?
+  fits(pos) {
+    const C = this.config.body;
+    for (const { box } of this.arena.colliders) {
+      if (box.max.y <= pos.y + 0.05 || box.min.y >= pos.y + C.height) continue;
+      const cx = THREE.MathUtils.clamp(pos.x, box.min.x, box.max.x);
+      const cz = THREE.MathUtils.clamp(pos.z, box.min.z, box.max.z);
+      if ((pos.x - cx) ** 2 + (pos.z - cz) ** 2 < (C.radius * 0.9) ** 2) return false;
+    }
+    return true;
+  }
+
+  groundBelow(x, z, fromY, maxDrop) {
+    this.ray.set(tmp.set(x, fromY, z), this.down);
+    this.ray.far = maxDrop;
+    const hit = this.ray.intersectObjects(this.arena.walkables, false)[0];
+    return hit ? hit.point.y : null;
+  }
+
+  tryParkour(input) {
+    const P = this.config.parkour;
+    const airborne = !this.grounded;
+    const h = Math.hypot(this.velocity.x, this.velocity.z);
+    // Direction: the input, else the way we are moving, else the aim.
+    const dir = input.wish.lengthSq() > 0 ? input.wish : h > 1 ? tmp2.set(this.velocity.x / h, 0, this.velocity.z / h) : input.facing;
+    if (!dir) return false;
+    const ledge = this.findLedge(dir, airborne);
+    if (!ledge) return false;
+    const reach = ledge.top - this.position.y;
+    const vault = ledge.depth <= P.vaultMaxDepth && reach <= P.vaultMaxHeight;
+    return this.startTraverse(vault ? 'vault' : 'mantle', ledge, input);
+  }
+
+  // Build the path for a vault or mantle. Returns false if there is no room.
+  startTraverse(type, ledge, input) {
+    const C = this.config;
+    const P = C.parkour;
+    const n = ledge.normal;
+    const p0 = this.position.clone();
+    const into = Math.max(0, -(this.velocity.x * n.x + this.velocity.z * n.z));
+    const along = new THREE.Vector3(this.velocity.x, 0, this.velocity.z).addScaledVector(n, -(this.velocity.x * n.x + this.velocity.z * n.z));
+    const top = ledge.top;
+    const T = { type, t: 0, u: 0, normal: n.clone(), top, p0 };
+    if (type === 'vault') {
+      // Over the obstacle and down the far side, keeping the run speed.
+      const speed = Math.max(P.vaultMinForwardSpeed, into);
+      // Faster vaults carry further before touching down.
+      const far = ledge.contact.clone().addScaledVector(n, -(ledge.depth + C.body.radius + P.vaultLanding + speed * P.vaultCarry));
+      const ground = this.groundBelow(far.x, far.z, top + 0.5, 30);
+      far.y = ground !== null && ground > top - P.vaultMaxDrop ? ground : top - P.vaultMaxDrop;
+      if (!this.fits(far)) return false;
+      const dist = Math.hypot(far.x - p0.x, far.z - p0.z);
+      T.duration = THREE.MathUtils.clamp(dist / speed, P.vaultTime[0], P.vaultTime[1]);
+      T.p1 = far;
+      // Cubic Bezier heights chosen so the path's middle clears top + clearance.
+      T.peak = (top + P.vaultClearance - 0.125 * (p0.y + far.y)) / 0.75;
+      T.exit = along.addScaledVector(n, -speed);
+      T.exit.y = 0;
+    } else {
+      // Pull up: rise at the face to the top, then step in onto it.
+      const wallPoint = ledge.contact.clone().addScaledVector(n, C.body.radius + 0.02);
+      const onTop = ledge.contact.clone().addScaledVector(n, -Math.min(ledge.depth * 0.5, C.body.radius + P.mantleStepIn));
+      onTop.y = top;
+      if (!this.fits(onTop)) return false;
+      const rise = Math.max(0, top - p0.y);
+      T.duration = THREE.MathUtils.clamp(P.mantleTime[0] + rise * P.mantleTime[1], P.mantleTime[2], P.mantleTime[3]);
+      T.wall = wallPoint;
+      T.p1 = onTop;
+      T.split = P.mantleRiseShare;
+      const keep = Math.max(P.mantleForwardSpeed, into * P.mantleMomentum);
+      T.exit = new THREE.Vector3(-n.x * keep, 0, -n.z * keep);
+    }
+    this.traverse = T;
+    this.velocity.set(0, 0, 0);
     this.climbing = false;
     this.grounded = false;
-    this.regrab = 0.3;
-    this.wallNormal.copy(wall.normal);
-    this.events.push('vault');
+    this.dashTime = 0;
+    this.wallNormal.copy(n);
+    this.events.push(type);
+    return true;
+  }
+
+  traverseStep(dt) {
+    const T = this.traverse;
+    const prev = tmp2.copy(this.position);
+    T.t += dt;
+    const u = Math.min(1, T.t / T.duration);
+    T.u = u;
+    const p = this.position;
+    if (T.type === 'vault') {
+      // Horizontal: steady; vertical: cubic Bezier over the top.
+      const e = u;
+      p.x = T.p0.x + (T.p1.x - T.p0.x) * e;
+      p.z = T.p0.z + (T.p1.z - T.p0.z) * e;
+      const a = 1 - u;
+      p.y = a * a * a * T.p0.y + 3 * a * a * u * T.peak + 3 * a * u * u * T.peak + u * u * u * T.p1.y;
+    } else if (u < T.split) {
+      // Rise: quick start, slowing as the hips reach the top; slide to the face.
+      const r = u / T.split;
+      const ease = 1 - (1 - r) * (1 - r);
+      p.x = T.p0.x + (T.wall.x - T.p0.x) * Math.min(1, r * 2);
+      p.z = T.p0.z + (T.wall.z - T.p0.z) * Math.min(1, r * 2);
+      p.y = T.p0.y + (T.top - T.p0.y) * ease;
+    } else {
+      // Step in onto the top.
+      const r = (u - T.split) / (1 - T.split);
+      const ease = r * r * (3 - 2 * r);
+      p.x = T.wall.x + (T.p1.x - T.wall.x) * ease;
+      p.z = T.wall.z + (T.p1.z - T.wall.z) * ease;
+      p.y = T.top + 0.04 * Math.sin(Math.PI * r);
+    }
+    if (dt > 0) this.velocity.copy(p).sub(prev).divideScalar(dt);
+    if (u >= 1) {
+      // Hand back to physics with the exit momentum.
+      this.velocity.copy(T.exit);
+      this.traverse = null;
+      this.resolveHorizontal();
+      this.integrate(0); // ground probe at the landing spot
+    }
   }
 
   integrate(dt) {

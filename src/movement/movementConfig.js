@@ -55,18 +55,29 @@ export const MOVEMENT_CONFIG = {
     doubleTapWindow: 0.24, // s between taps of the same direction key
     jumpCancel: true, // jumping mid-dash cancels it and keeps the speed
   },
+  // Vault and mantle: press jump next to an obstacle or ledge in front of
+  // you (on the ground or in the air). Thin, low obstacles are vaulted
+  // (over and down the far side, keeping your speed); deep or tall ones are
+  // mantled (pull up and step onto the top). Without the press you just
+  // run into them.
   parkour: {
-    // Vault: run into low, thin cover to hop over it without losing speed.
+    detectDistance: 1.0, // how far in front (beyond the body radius) an obstacle can be when you press
+    inputBuffer: 0.15, // s: a jump press this early still triggers once a ledge comes into range
     vaultMaxHeight: 1.55, // top of the obstacle above your feet
     vaultMaxDepth: 1.6, // thicker obstacles are mantled onto instead
-    vaultMinSpeed: 3, // m/s toward the obstacle needed to vault from the ground
-    vaultClearance: 0.3, // how far above the top your feet clear it
-    vaultMinForwardSpeed: 7, // forward speed kept (or given) through the vault
-    // Mantle: pull up onto a ledge that is within reach while airborne,
-    // or onto low, deep obstacles from the ground.
-    mantleReach: 1.25, // ledge top this far above your feet can be grabbed
-    mantleClearance: 0.35,
-    mantleForwardSpeed: 3.5,
+    vaultClearance: -0.4, // root (standing-feet) height over the top at mid-vault; negative because the legs tuck up, so the real feet still clear it
+    vaultLanding: 0.35, // extra distance past the far side where you land
+    vaultCarry: 0.08, // s of run speed added to the landing distance (fast vaults fly further)
+    vaultMaxDrop: 1.4, // if the ground beyond is lower, the vault ends airborne at this drop and you fall
+    vaultMinForwardSpeed: 6, // forward speed through the vault (faster runs keep their speed)
+    vaultTime: [0.24, 0.55], // s, min and max vault duration (set by distance / speed)
+    groundMantleMax: 2.5, // ledge height reachable with a mantle from standing
+    mantleReach: 1.4, // ledge height above the feet you can grab while airborne
+    mantleStepIn: 0.45, // how far onto the top you step
+    mantleTime: [0.3, 0.12, 0.32, 0.7], // s: base + per meter of rise, clamped to [min, max]
+    mantleRiseShare: 0.62, // share of the mantle spent rising (the rest steps onto the top)
+    mantleForwardSpeed: 3.5, // m/s forward speed after a mantle
+    mantleMomentum: 0.5, // share of the incoming speed into the ledge kept after a mantle
   },
   climb: {
     // Wall climbing is switched off: walls are not climbable.
