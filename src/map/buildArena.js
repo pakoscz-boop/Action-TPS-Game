@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { gridTexture, panelTexture, wallRunTextures, padTexture } from './textures.js';
+import { gridTexture, panelTexture, wallRunTextures, padTexture, facadeTexture, asphaltTexture } from './textures.js';
 
 // Turns layout data (arenaLayout.js) into meshes plus the collision and
 // gameplay data the movement controller will read later:
@@ -40,6 +40,9 @@ function createMaterials() {
   const panel = panelTexture();
   const wallRun = wallRunTextures();
   const pad = padTexture();
+  const facade = facadeTexture();
+  const asphalt = asphaltTexture();
+  const paving = gridTexture('#ffffff', '#d5d9df', '#c3c9d1');
   const cache = new Map();
 
   const base = {
@@ -51,6 +54,17 @@ function createMaterials() {
     platform: () => new THREE.MeshStandardMaterial({ map: grid, color: '#c9ced6', roughness: 0.8 }),
     catwalk: () => new THREE.MeshStandardMaterial({ map: grid, color: '#c9ced6', roughness: 0.6, metalness: 0.2 }),
     ramp: () => new THREE.MeshStandardMaterial({ map: grid, color: '#bfc6d0', roughness: 0.8 }),
+    // City street (Skyline Street).
+    road: () => new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.95 }),
+    sidewalk: () => new THREE.MeshStandardMaterial({ map: paving, color: '#d9dce1', roughness: 0.9 }),
+    building: () => new THREE.MeshStandardMaterial({ map: facade, roughness: 0.75 }),
+    roof: () => new THREE.MeshStandardMaterial({ map: paving, color: '#c4c9d0', roughness: 0.9 }),
+    roofkit: () => new THREE.MeshStandardMaterial({ map: panel, color: '#b9c0c9', roughness: 0.6, metalness: 0.3 }),
+    barrier: () => new THREE.MeshStandardMaterial({ map: panel, color: '#e9e9e4', roughness: 0.85 }),
+    car: () => new THREE.MeshStandardMaterial({ color: '#c8323b', roughness: 0.35, metalness: 0.4 }),
+    van: () => new THREE.MeshStandardMaterial({ color: '#f3f4f6', roughness: 0.4, metalness: 0.2 }),
+    route: () => new THREE.MeshStandardMaterial({ map: grid, color: '#f39a2b', roughness: 0.7 }),
+    pole: () => new THREE.MeshStandardMaterial({ color: '#3a3f47', roughness: 0.5, metalness: 0.6 }),
     wallrun: () =>
       new THREE.MeshStandardMaterial({
         map: wallRun.map,
@@ -95,9 +109,10 @@ function buildBox(el, material) {
   const [w, h, d] = el.size;
   const mesh = new THREE.Mesh(worldUVBox(w, h, d), material);
   mesh.position.fromArray(el.center);
-  mesh.castShadow = el.kind !== 'floor';
+  const flat = el.kind === 'floor' || el.kind === 'road' || el.kind === 'sidewalk';
+  mesh.castShadow = !flat;
   mesh.receiveShadow = true;
-  if (el.kind !== 'floor') addEdges(mesh);
+  if (!flat && el.kind !== 'building' && el.kind !== 'pole') addEdges(mesh);
   return mesh;
 }
 
@@ -152,7 +167,10 @@ export function buildArena(layout) {
 
   for (const el of layout.elements) {
     if (el.type === 'box') {
-      const mesh = buildBox(el, material(el.kind, el.team));
+      // Buildings: window facades on the sides, a plain roof on top.
+      const mat = material(el.kind, el.team);
+      const roof = material('roof');
+      const mesh = buildBox(el, el.kind === 'building' ? [mat, mat, roof, mat, mat, mat] : mat);
       mesh.userData.kind = el.kind;
       group.add(mesh);
       walkables.push(mesh);
@@ -205,6 +223,18 @@ export function buildArena(layout) {
     wallRunSurfaces,
     jumpPads,
     spawns,
+    // Overview orbit: center and size of the map.
+    overview: {
+      center: new THREE.Vector3().fromArray(layout.overview?.center ?? [0, 2, 0]),
+      radius: layout.overview?.radius ?? 72,
+      height: layout.overview?.height ?? 46,
+    },
+    // Teleport points for the number keys: the layout's own list, or the
+    // first spawn of each team.
+    checkpoints: (layout.checkpoints ?? [layout.spawns.blue[0], layout.spawns.red[0], { position: [0, 6, -5], yaw: 0 }]).map((s) => ({
+      position: new THREE.Vector3().fromArray(s.position),
+      yaw: s.yaw,
+    })),
     update(time) {
       for (const p of jumpPads) {
         const t = (time * 0.8 + p.position.x * 0.01) % 1;

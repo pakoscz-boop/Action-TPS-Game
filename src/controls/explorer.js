@@ -149,9 +149,12 @@ export class Explorer {
     }
     if (e.code === 'KeyF') this.setMode(this.mode === 'walk' ? 'fly' : 'walk');
     if (e.code === 'KeyO') this.setMode('overview');
-    if (e.code === 'Digit1') this.teleport(this.arena.spawns.blue[0]);
-    if (e.code === 'Digit2') this.teleport(this.arena.spawns.red[0]);
-    if (e.code === 'Digit3') this.teleport({ position: new THREE.Vector3(0, 6, -5), yaw: 0 });
+    const digit = /^Digit([1-9])$/.exec(e.code);
+    if (digit) {
+      const cp = this.arena.checkpoints[Number(digit[1]) - 1];
+      if (cp) this.teleport(cp);
+    }
+    if (e.code === 'KeyM') this.onSwitchMap?.();
   }
 
   setMode(mode) {
@@ -195,6 +198,14 @@ export class Explorer {
     this.orbit.pitch = THREE.MathUtils.clamp(this.pitch - 0.15, -1.45, 1.3);
   }
 
+  // Swap in another map: physics, spawn and checkpoints follow it.
+  setArena(arena) {
+    this.arena = arena;
+    this.movement.arena = arena;
+    if (this.mode === 'overview') return;
+    this.teleport(arena.spawns.blue[0]);
+  }
+
   get grounded() {
     return this.movement.grounded;
   }
@@ -227,9 +238,10 @@ export class Explorer {
 
   updateOverview(dt) {
     const o = EXPLORER_CONFIG.overview;
+    const v = this.arena.overview;
     this.overviewAngle += dt * o.speed;
-    this.camera.position.set(Math.cos(this.overviewAngle) * o.radius, o.height, Math.sin(this.overviewAngle) * o.radius * 0.8);
-    this.camera.lookAt(0, 2, 0);
+    this.camera.position.set(v.center.x + Math.cos(this.overviewAngle) * v.radius, v.height, v.center.z + Math.sin(this.overviewAngle) * v.radius * 0.8);
+    this.camera.lookAt(v.center);
   }
 
   stepFly(dt) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { arenaLayout } from './map/arenaLayout.js';
+import { streetLayout } from './map/streetLayout.js';
 import { buildArena } from './map/buildArena.js';
 import { Explorer } from './controls/explorer.js';
 import { createCharacter } from './player/character.js';
@@ -41,12 +42,20 @@ const sun = new THREE.DirectionalLight('#fff6e8', 2.4);
 sun.position.set(45, 90, 30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85, near: 1, far: 260 });
+// The shadow box follows the player (see the loop), so any map size gets
+// sharp shadows around the action.
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 300 });
+const SUN_OFFSET = new THREE.Vector3(45, 90, 30);
+scene.add(sun.target);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.04;
 scene.add(sun);
 
-const arena = buildArena(arenaLayout);
+// Maps: M cycles them; ?map=yard or ?map=street picks one at load.
+const MAPS = [streetLayout, arenaLayout];
+const MAP_KEYS = { street: 0, yard: 1 };
+let mapIndex = MAP_KEYS[new URLSearchParams(location.search).get('map')] ?? 0;
+let arena = buildArena(MAPS[mapIndex]);
 scene.add(arena.group);
 
 const hud = {
@@ -80,6 +89,17 @@ scene.add(character.object);
 scene.add(character.effects);
 const tpsCamera = new ThirdPersonCamera(camera, arena.walkables);
 explorer.onTeleport = () => tpsCamera.snap();
+explorer.onSwitchMap = () => {
+  scene.remove(arena.group);
+  mapIndex = (mapIndex + 1) % MAPS.length;
+  arena = buildArena(MAPS[mapIndex]);
+  scene.add(arena.group);
+  tpsCamera.obstacles = arena.walkables;
+  explorer.setArena(arena);
+  document.getElementById('map-name').textContent = arena.name;
+  document.getElementById('overlay-title').textContent = arena.name;
+  window.arena = arena;
+};
 // Stand the character on the Blue spawn while the overview orbits.
 explorer.position.copy(arena.spawns.blue[0].position);
 explorer.yaw = arena.spawns.blue[0].yaw;
@@ -130,6 +150,10 @@ renderer.setAnimationLoop((timestamp) => {
     character.object.visible = camDist > CAMERA_CONFIG.hideCharacterBelow;
     character.effects.visible = character.object.visible;
   }
+  // Keep the sun's shadow box centered on the player.
+  const focus = explorer.mode === 'overview' ? arena.overview.center : explorer.position;
+  sun.target.position.set(Math.round(focus.x), 0, Math.round(focus.z));
+  sun.position.copy(sun.target.position).add(SUN_OFFSET);
   arena.update(time);
   renderer.render(scene, camera);
 

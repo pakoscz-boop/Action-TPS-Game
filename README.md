@@ -1,7 +1,7 @@
 # Action TPS Game
 
-A browser-based third-person arena shooter built around fast, skill-based
-movement (wall runs, dashes, wall-jump chains). Built with
+A browser-based third-person parkour game built around fast, skill-based
+movement (vaults, mantles, dashes, wall-jump chains, rooftop runs). Built with
 [Three.js](https://threejs.org/) and [Vite](https://vitejs.dev/).
 
 ## Play it
@@ -32,7 +32,26 @@ server needed:
 npm run build:single   # writes dist/crossfire-yard.html
 ```
 
-## Arena 01: Crossfire Yard
+## Map 01: Skyline Street (default)
+
+A parkour course down a city street (`src/map/streetLayout.js`), about
+200 m from the start (blue ring) to the finish roof (red ring). The ground
+route vaults road barriers and mantles over parked cars and vans; the high
+route climbs a dumpster onto a two-level scaffold and up to the north
+rooftops, runs past roof units, jumps a 4 m gap between buildings, crosses a
+plank bridge over the street, drops roof by roof back to the street, and
+ends with a wall-kick chimney up to the finish roof. Cyan panels mark
+wall-kick surfaces (two of them form chimneys you climb by kicking between
+them), amber objects are placed as parkour steps. Number keys jump to
+checkpoints: 1 start, 2 finish, 3 scaffold, 4 alley chimney, 5 north
+rooftops, 6 plank bridge, 7 finish chimney. M switches maps; `?map=yard`
+in the URL opens the arena instead.
+
+Every segment is checked by a scripted run against the real movement
+controller: barrier vault, car mantle, dumpster and scaffold climb, roof
+pull-up, both chimney climbs, the rooftop gap, the plank and the crate step.
+
+## Map 02: Crossfire Yard
 
 The first map. 120 m by 80 m, point-symmetric so both teams get identical
 routes. Blue spawns on the west (-X), Red on the east (+X).
@@ -207,7 +226,8 @@ Camera values live in `CAMERA_CONFIG`.
 | C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
-| 1 / 2 / 3 | Teleport to Blue spawn / Red spawn / center |
+| 1 – 9 | Teleport to checkpoints (street: start, finish, sections; arena: spawns, center) |
+| M | Switch map |
 | Esc | Release mouse |
 
 Slides and horizontal wall runs are next, following the movement plan.
@@ -217,7 +237,8 @@ Slides and horizontal wall runs are next, following the movement plan.
 ```
 src/
   main.js               renderer, lighting, loop, HUD
-  map/arenaLayout.js    the map as plain data (boxes, ramps, pads, spawns)
+  map/streetLayout.js   Skyline Street parkour course as plain data
+  map/arenaLayout.js    Crossfire Yard arena as plain data (boxes, ramps, pads, spawns)
   map/buildArena.js     data -> meshes, plus colliders and wall-run surfaces
   map/textures.js       procedural textures (no image assets)
   controls/explorer.js  input and modes (player, overview, free fly)

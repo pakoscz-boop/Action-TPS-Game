@@ -101,3 +101,50 @@ export function padTexture() {
     }
   }, { color: false });
 }
+
+// Building facade: two windows per 4 m tile with frames and a floor band.
+export function facadeTexture(wall = '#eef0f2', glass = '#7f9bb5', frame = '#c9ced5') {
+  return canvasTexture((g, s) => {
+    g.fillStyle = wall;
+    g.fillRect(0, 0, s, s);
+    g.fillStyle = frame;
+    g.fillRect(0, s * 0.9, s, s * 0.1); // floor band
+    for (const x0 of [0.12, 0.58]) {
+      const x = x0 * s;
+      const y = 0.18 * s;
+      const w = 0.3 * s;
+      const h = 0.55 * s;
+      g.fillStyle = frame;
+      g.fillRect(x - 4, y - 4, w + 8, h + 8);
+      const grad = g.createLinearGradient(0, y, 0, y + h);
+      grad.addColorStop(0, '#a9c1d6');
+      grad.addColorStop(1, glass);
+      g.fillStyle = grad;
+      g.fillRect(x, y, w, h);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      g.beginPath();
+      g.moveTo(x, y + h * 0.55);
+      g.lineTo(x + w * 0.45, y);
+      g.lineTo(x + w * 0.65, y);
+      g.lineTo(x, y + h * 0.85);
+      g.fill();
+      g.fillStyle = frame;
+      g.fillRect(x + w / 2 - 2, y, 4, h); // mullion
+    }
+  });
+}
+
+// Asphalt: dark, slightly mottled, with a dashed center line along X at the
+// tile edge (the road is centered on z = 0, a tile boundary).
+export function asphaltTexture() {
+  return canvasTexture((g, s) => {
+    g.fillStyle = '#4a4f57';
+    g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i++) {
+      g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${Math.random() * 0.06})`;
+      g.fillRect(Math.random() * s, Math.random() * s, 3, 3);
+    }
+    g.fillStyle = '#e8e2c8';
+    g.fillRect(0, 0, s * 0.5, 5); // half of a 4 m tile: 2 m dash, 2 m gap
+  });
+}
