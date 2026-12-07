@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // The player character: a slim anime-style fighter in a long, Japanese-
 // inspired coat (cross collar, sash, wide sleeves) over a black turtleneck,
@@ -615,5 +616,51 @@ export function createAnimeModel(teamColor) {
   J.legL = leg(-1);
   J.legR = leg(1);
 
+  mergeStaticParts(root, J);
   return { root, joints: J, mats };
+}
+
+// Performance: the model is built from ~130 small meshes, each a draw call
+// (twice with shadows). Meshes that hang off the same joint, share a
+// material and are never touched again move together anyway, so they are
+// merged into one mesh per (joint, material, shadow flag). Anything the rig
+// references (joints, the face whose texture blinks, groups) is left alone.
+function mergeStaticParts(root, J) {
+  const keep = new Set();
+  const visit = (v) => {
+    if (!v || typeof v !== 'object' || keep.has(v)) return;
+    if (v.isObject3D) { keep.add(v); return; }
+    if (v.isTexture || v.isMaterial) return;
+    for (const k of Object.keys(v)) visit(v[k]);
+  };
+  visit(J);
+  const parents = [];
+  root.traverse((o) => parents.push(o));
+  for (const parent of parents) {
+    const buckets = new Map();
+    for (const m of parent.children) {
+      if (!m.isMesh || keep.has(m) || m.children.length || Array.isArray(m.material)) continue;
+      const g = m.geometry;
+      const attrs = Object.keys(g.attributes).sort().join(',');
+      if (attrs !== 'normal,position,uv' && attrs !== 'normal,position') continue;
+      if (g.morphAttributes && Object.keys(g.morphAttributes).length) continue;
+      const key = `${m.material.uuid}|${m.castShadow}|${m.receiveShadow}|${attrs}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(m);
+    }
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((m) => {
+        m.updateMatrix();
+        const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+        g.clearGroups();
+        return g;
+      });
+      const merged = new THREE.Mesh(mergeGeometries(geos), list[0].material);
+      merged.castShadow = list[0].castShadow;
+      merged.receiveShadow = list[0].receiveShadow;
+      for (const m of list) parent.remove(m);
+      parent.add(merged);
+    }
+  }
 }

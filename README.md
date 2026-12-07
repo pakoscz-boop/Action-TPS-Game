@@ -225,6 +225,25 @@ It is seen from an over-the-shoulder third-person camera
 when a wall gets behind it, and widens the FOV slightly at high speed.
 Camera values live in `CAMERA_CONFIG`.
 
+## Performance
+
+Built to hold the monitor's refresh rate (144 Hz included) on a mid-range GPU:
+
+- **Batched map:** the static map is drawn as one merged mesh per material plus
+  one for all edge lines. The original boxes stay hidden in the scene for
+  collisions and camera rays, so movement is unchanged. Draw calls on Skyline
+  Street went from 491 to about 155.
+- **Merged character parts:** parts that hang off the same joint and share a
+  material are merged (130 meshes down to 80, each also drawn in the shadow pass).
+- **Adaptive resolution:** the refresh rate is measured at start. When frames
+  miss it, the render scale drops in 0.1 steps (down to 55%); after clean
+  stretches it steps back up. It does not lower resolution when the CPU is the
+  bottleneck. `?res=fixed` turns it off. Settings: `RES` in `src/main.js`.
+- The renderer asks the browser for the high-performance GPU.
+
+Frame rate still depends on the hardware and browser. Very slow GPUs settle at
+the lowest render scale below the target.
+
 ## Controls
 
 | Key | Action |

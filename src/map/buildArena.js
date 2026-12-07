@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gridTexture, panelTexture, wallRunTextures, padTexture, facadeTexture, asphaltTexture } from './textures.js';
 
 // Turns layout data (arenaLayout.js) into meshes plus the collision and
@@ -99,10 +100,56 @@ function createMaterials() {
 
 const edgeMaterial = new THREE.LineBasicMaterial({ color: '#1d2430', transparent: true, opacity: 0.35 });
 
+// Edge outlines are batched into one draw call (see batchStatic); this only
+// marks which meshes get them.
 function addEdges(mesh) {
-  const lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), edgeMaterial);
-  lines.raycast = () => {}; // never block ground probes
-  mesh.add(lines);
+  mesh.userData.edges = true;
+}
+
+// Performance: the map is static, so its boxes and ramps are drawn as one
+// merged mesh per material (plus one for all edge lines) instead of one
+// draw call each. The original meshes stay in the group, hidden, with their
+// world matrices up to date: physics and camera raycasts still use them, so
+// collision behaves exactly as before.
+function batchStatic(group, meshes) {
+  group.updateMatrixWorld(true);
+  const buckets = new Map(); // material -> { geos, cast }
+  const edges = [];
+  for (const mesh of meshes) {
+    const geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    geo.applyMatrix4(mesh.matrixWorld);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const groups = Array.isArray(mesh.material) && geo.groups.length ? geo.groups : [{ start: 0, count: geo.attributes.position.count, materialIndex: 0 }];
+    for (const g of groups) {
+      const mat = mats[g.materialIndex];
+      const part = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'uv']) {
+        const a = geo.attributes[name];
+        part.setAttribute(name, new THREE.BufferAttribute(a.array.slice(g.start * a.itemSize, (g.start + g.count) * a.itemSize), a.itemSize));
+      }
+      const key = mat;
+      if (!buckets.has(key)) buckets.set(key, { geos: [], cast: false });
+      const b = buckets.get(key);
+      b.geos.push(part);
+      b.cast ||= mesh.castShadow;
+    }
+    if (mesh.userData.edges) edges.push(new THREE.EdgesGeometry(mesh.geometry).applyMatrix4(mesh.matrixWorld));
+    mesh.visible = false;
+  }
+  for (const [mat, b] of buckets) {
+    const merged = new THREE.Mesh(mergeGeometries(b.geos), mat);
+    merged.castShadow = b.cast;
+    merged.receiveShadow = true;
+    merged.raycast = () => {}; // collisions use the original meshes
+    merged.matrixAutoUpdate = false;
+    group.add(merged);
+  }
+  if (edges.length) {
+    const lines = new THREE.LineSegments(mergeGeometries(edges), edgeMaterial);
+    lines.raycast = () => {};
+    lines.matrixAutoUpdate = false;
+    group.add(lines);
+  }
 }
 
 function buildBox(el, material) {
@@ -198,6 +245,8 @@ export function buildArena(layout) {
       });
     }
   }
+
+  batchStatic(group, walkables);
 
   const spawns = {};
   for (const [team, list] of Object.entries(layout.spawns)) {

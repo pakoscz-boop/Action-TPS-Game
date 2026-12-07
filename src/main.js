@@ -8,13 +8,90 @@ import { createCharacter } from './player/character.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+
+// Adaptive resolution: the render scale drops a step when frames miss the
+// display's refresh interval and creeps back up when there is headroom, so
+// the frame rate holds at the monitor's rate (144 Hz included) on slower
+// GPUs. ?res=fixed turns it off.
+const RES = {
+  enabled: new URLSearchParams(location.search).get('res') !== 'fixed',
+  max: Math.min(devicePixelRatio, 2),
+  min: Math.min(devicePixelRatio, 2) * 0.55,
+  step: 0.1,
+  window: 1, // seconds per measurement window
+  slow: 1.12, // average frame slower than refresh x this: step down
+  clean: 1.04, // average within refresh x this counts as a clean window
+  raiseAfter: 4, // clean windows before trying a step up
+  cpuBound: 0.85, // CPU work above refresh x this: lowering resolution cannot help
+};
+const REFRESH_RATES = [60, 75, 90, 100, 120, 144, 165, 180, 240, 360];
+const res = { ratio: RES.max, hz: 60, frames: 0, fast: 0, t: 0, cpu: 0, clean: 0, raiseWait: RES.raiseAfter, lastRaise: false };
+renderer.setPixelRatio(res.ratio);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.getElementById('app').appendChild(renderer.domElement);
+// The display's refresh rate, measured from requestAnimationFrame before the
+// game starts rendering (so a slow GPU cannot hide it), then snapped to a
+// standard rate.
+function measureRefresh() {
+  return new Promise((resolve) => {
+    const ts = [];
+    const start = performance.now();
+    const tick = (t) => {
+      ts.push(t);
+      // At most ~0.4 s, so the game never waits long to appear.
+      if (ts.length < 24 && performance.now() - start < 400) return requestAnimationFrame(tick);
+      const d = ts.slice(3).map((v, i, a) => (i ? v - a[i - 1] : null)).slice(1).sort((x, y) => x - y);
+      resolve(d.length >= 4 ? snapHz(1000 / d[Math.floor(d.length / 2)]) : 60);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+function snapHz(fps) {
+  return REFRESH_RATES.find((hz) => hz >= fps * 0.95) ?? 360;
+}
+function setRatio(r) {
+  res.ratio = Math.round(r * 100) / 100;
+  renderer.setPixelRatio(res.ratio);
+  renderer.setSize(innerWidth, innerHeight);
+}
+// frameDt: time since the previous frame; cpuDt: time this side spent on
+// update + render submission.
+function adaptResolution(frameDt, cpuDt) {
+  if (!RES.enabled || !(frameDt > 0) || frameDt > 0.25 || document.hidden) return;
+  res.frames++;
+  res.t += frameDt;
+  if (frameDt < 0.9 / res.hz) res.fast++;
+  res.cpu += cpuDt;
+  if (res.t < RES.window) return;
+  const avg = res.t / res.frames;
+  const cpu = res.cpu / res.frames;
+  // Most frames beat the assumed refresh: the display is faster than measured.
+  if (res.fast > res.frames * 0.5) res.hz = snapHz(1 / avg);
+  res.frames = 0;
+  res.t = 0;
+  res.cpu = 0;
+  res.fast = 0;
+  const interval = 1 / res.hz;
+  if (avg > interval * RES.slow) {
+    res.clean = 0;
+    if (res.lastRaise) res.raiseWait = Math.min(res.raiseWait * 2, 60); // avoid ping-pong
+    res.lastRaise = false;
+    if (cpu < interval * RES.cpuBound && res.ratio - RES.step >= RES.min - 1e-6) setRatio(res.ratio - RES.step);
+  } else if (avg < interval * RES.clean) {
+    res.lastRaise = false;
+    if (++res.clean >= res.raiseWait && res.ratio < RES.max) {
+      res.clean = 0;
+      res.lastRaise = true;
+      setRatio(Math.min(RES.max, res.ratio + RES.step));
+    }
+  } else {
+    res.clean = 0;
+  }
+}
 
 const scene = new THREE.Scene();
 const sky = new THREE.Color('#a9d0f2');
@@ -119,7 +196,12 @@ addEventListener('resize', () => {
 const timer = new THREE.Timer();
 timer.connect(document);
 let hudTimer = 0;
-renderer.setAnimationLoop((timestamp) => {
+let lastFrame = 0;
+let lastCpu = 0;
+function frame(timestamp) {
+  const cpuStart = performance.now();
+  if (lastFrame) adaptResolution((timestamp - lastFrame) / 1000, lastCpu);
+  lastFrame = timestamp;
   timer.update(timestamp);
   const dt = Math.min(timer.getDelta(), 0.1) * explorer.timeScale;
   const time = timer.getElapsed();
@@ -159,6 +241,7 @@ renderer.setAnimationLoop((timestamp) => {
   sun.position.copy(sun.target.position).add(SUN_OFFSET);
   arena.update(time);
   renderer.render(scene, camera);
+  lastCpu = (performance.now() - cpuStart) / 1000;
 
   hudTimer -= dt;
   if (hudTimer <= 0) {
@@ -169,10 +252,17 @@ renderer.setAnimationLoop((timestamp) => {
     hud.pos.textContent = s.position;
     hud.speed.textContent = `${s.speed} m/s`;
   }
+}
+// Measure the display's refresh rate first, then start the game loop.
+measureRefresh().then((hz) => {
+  res.hz = hz;
+  renderer.setAnimationLoop(frame);
 });
 
 // Handy for debugging in the browser console.
 window.arena = arena;
 window.explorer = explorer;
 window.camera = camera;
+window.renderer = renderer;
+window.res = res;
 window.character = character;
