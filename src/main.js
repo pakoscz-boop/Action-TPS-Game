@@ -220,6 +220,7 @@ function frame(timestamp) {
       launch: explorer.movement.launch,
       dashing: explorer.movement.dashing,
       traverse: explorer.movement.traverse,
+      wallRun: explorer.movement.wallRun,
       dashDir: explorer.movement.dashDir,
       nearWall: explorer.movement.recentWallAge < 0.1 ? explorer.movement.recentWall : null,
       events: explorer.movement.events,
@@ -231,7 +232,7 @@ function frame(timestamp) {
     const speed = Math.hypot(explorer.velocity.x, explorer.velocity.z);
     const camDist = explorer.freeLook
       ? tpsCamera.orbit(dt, { position: explorer.position, ...explorer.orbit }) + 1 // orbit never hides the character
-      : tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed });
+      : tpsCamera.update(dt, { position: explorer.position, yaw: explorer.yaw, pitch: explorer.pitch, speed, wallNormal: explorer.movement.wallRun?.normal });
     character.object.visible = camDist > CAMERA_CONFIG.hideCharacterBelow;
     character.effects.visible = character.object.visible;
   }

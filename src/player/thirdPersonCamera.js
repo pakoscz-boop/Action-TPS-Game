@@ -19,6 +19,8 @@ export const CAMERA_CONFIG = {
   fovSpeedFull: 20, // m/s where it reaches baseFov + speedFov
   orbitHeight: 1.0, // free-look orbit center above the feet (mid body)
   hideCharacterBelow: 0.9, // hide the character if the camera gets this close
+  wallRunRoll: 0.09, // rad the view tilts away from the wall during a wall run (0 = off)
+  rollSharpness: 7, // how fast the tilt eases in and out (1/s)
 };
 
 export class ThirdPersonCamera {
@@ -29,6 +31,7 @@ export class ThirdPersonCamera {
     this.hasPivot = false;
     this.ray = new THREE.Raycaster();
     this.distance = CAMERA_CONFIG.distance;
+    this.roll = 0;
   }
 
   snap() {
@@ -36,7 +39,8 @@ export class ThirdPersonCamera {
   }
 
   // Returns how far the camera ended up from the pivot.
-  update(dt, { position, yaw, pitch, speed }) {
+  // wallNormal: set during a wall run, tilts the view away from the wall.
+  update(dt, { position, yaw, pitch, speed, wallNormal = null }) {
     const c = CAMERA_CONFIG;
     const target = new THREE.Vector3(position.x, position.y + c.pivotHeight, position.z);
     if (!this.hasPivot) {
@@ -65,7 +69,10 @@ export class ThirdPersonCamera {
     this.distance = allowed < this.distance ? allowed : this.distance + (allowed - this.distance) * Math.min(1, 6 * dt);
 
     this.camera.position.copy(origin).addScaledVector(back, this.distance);
-    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    // Wall on the view's right (its normal points left): roll left, and vice versa.
+    const side = wallNormal ? -(wallNormal.x * Math.cos(yaw) - wallNormal.z * Math.sin(yaw)) : 0;
+    this.roll += (side * c.wallRunRoll - this.roll) * (1 - Math.exp(-c.rollSharpness * dt));
+    this.camera.rotation.set(pitch, yaw, this.roll, 'YXZ');
 
     const t = THREE.MathUtils.clamp((speed - c.fovSpeedStart) / (c.fovSpeedFull - c.fovSpeedStart), 0, 1);
     const fov = c.baseFov + c.speedFov * t;

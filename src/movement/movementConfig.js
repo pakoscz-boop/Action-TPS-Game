@@ -43,6 +43,33 @@ export const MOVEMENT_CONFIG = {
     airControl: 1.5, // air steering multiplier right after a kick (steering back into the wall is ignored)
     airControlTime: 0.4, // s that window lasts
   },
+  // Wall run (Mirror's Edge style): jump at a wall at an angle while
+  // holding jump. If you are moving along the wall fast enough, you run on
+  // it in a rising, then sinking arc for up to maxDuration. Release jump to
+  // leap off; push away from the wall to drop. A press right at the wall is
+  // still a wall kick; the run needs the button held before contact.
+  wallRun: {
+    enabled: true,
+    detectDistance: 0.45, // how close (beyond the body radius) the wall must be
+    minSpeed: 4.5, // m/s along the wall needed to start
+    maxApproachAngle: 65, // degrees between your motion and the wall; more head-on is a kick, not a run
+    minWallAbove: 1.2, // m the wall must rise above your feet
+    maxFallSpeed: 7, // m/s: falling faster than this, you can't start
+    startUpSpeed: 4.8, // m/s upward speed on contact (the step up the wall)
+    gravityScale: 0.3, // share of gravity while running
+    gravityRampTime: 0.35, // s at the end of the run over which gravity returns to full
+    speed: 11, // m/s along the wall you settle toward
+    speedAccel: 2.5, // 1/s how fast slower runs speed up toward speed
+    speedDecay: 0.6, // 1/s how fast faster entries bleed toward speed
+    maxDuration: 1.35, // s on the wall before you peel off
+    wallGap: 0.04, // m kept between the body and the wall
+    jumpUp: 7.5, // m/s upward when leaping off
+    jumpOut: 6.5, // m/s straight away from the wall when leaping off
+    jumpCarry: 0.95, // share of the run speed kept along the wall when leaping off
+    dropPush: 1.5, // m/s away from the wall when dropping or running out of time
+    pullAway: 0.6, // input pointing this much away from the wall drops you
+    sameWallOncePerAir: true, // a wall (plane) can be run once until you land
+  },
   // Dash: a short, fast burst in the input direction (or forward with no
   // input), on the ground or once in the air. Q, or double-tap a direction.
   dash: {

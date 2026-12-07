@@ -5,7 +5,7 @@ import { CoatCloth, Dust, DashTrail } from './effects.js';
 import { HandPhysics, HAND_SHAPES, emptyShape, blendShape, lerpShape } from './hands.js';
 import {
   JOINTS, emptyPose, blendInto, scalePose, wrapAngle, approach, mirrorPose, sampleClip,
-  idlePose, walkPose, jogPose, sprintPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
+  idlePose, walkPose, jogPose, sprintPose, wallRunPose, airPose, tuckPose, climbPose, landHardPose, landSoftPose,
   VAULT_CLIP, VAULT_STEP_CLIP, MANTLE_CLIP, WALL_KICK_CLIP, JUMP_PUSH_CLIP, DASH_CLIP, BACKDASH_CLIP,
 } from './poses.js';
 
@@ -58,6 +58,11 @@ export const CHARACTER_CONFIG = {
   traverseRecovery: 1.3, // vault/mantle clip length as a multiple of the path time (the rest is the landing recovery)
   mantleDuration: 0.6,
   climbCycleLength: 1.3,
+  // Wall run: the body rolls away from the wall around the hips, so the
+  // feet are on the wall and the head is out over the street.
+  wallRunTilt: 0.4, // rad (about 23 degrees)
+  wallRunStride: 3.0, // m per full stride cycle on the wall
+  wallRunBlend: 14, // how fast the body settles into and out of the wall run (1/s)
   blinkEvery: [2.2, 5.5], // seconds between blinks (random in range)
   blinkLength: 0.11,
 };
@@ -196,6 +201,9 @@ export function createCharacter(team = 'blue') {
     groundPos: new THREE.Vector3(), // where the feet last stood
     wallReach: 0, // 0..1 near arm reaching to a wall beside you
     wallSide: 1,
+    wallRunW: 0, // 0..1 blend into the wall run
+    wallRunSide: 1, // +1: wall on the right
+    wallRunPhase: 0,
     trailFor: 0, // s left emitting the dash trail
     wallHold: null, // { anchor, t, times } while the body is held at a wall or the ground for a push
     inF: { x: 0, v: 0 }, // forward/back follow-through
@@ -209,7 +217,7 @@ export function createCharacter(team = 'blue') {
     mats: model.mats,
     effects, // world-space extras (coat cloth, dust); add to the scene
 
-    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [], dashing = false, dashDir = null, nearWall = null, traverse = null }) {
+    update(dt, { position, velocity, grounded, yaw, climbing = false, wallNormal = null, launch = null, events = [], dashing = false, dashDir = null, nearWall = null, traverse = null, wallRun = null }) {
       st.time += dt;
       model.root.position.copy(position);
       // Wall kick: keep the body at the wall for the plant, then let it
@@ -230,7 +238,7 @@ export function createCharacter(team = 'blue') {
       const faceWall = (climbing || (st.clip && (st.clip.faceUntil === undefined || st.clip.t < st.clip.faceUntil))) && wallNormal;
       // After a wall kick's contact, the body turns into the real launch direction.
       const faceLaunch = !faceWall && st.clip && st.clip.launchYaw !== undefined;
-      const faceYaw = faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : faceLaunch ? st.clip.launchYaw : yaw;
+      const faceYaw = wallRun ? Math.atan2(-wallRun.dir.x, -wallRun.dir.z) : faceWall ? Math.atan2(wallNormal.x, wallNormal.z) : faceLaunch ? st.clip.launchYaw : yaw;
       const prevFacing = st.facing;
       st.facing += wrapAngle(faceYaw - st.facing) * Math.min(1, C.turnSpeed * dt);
       st.yawRate = approach(st.yawRate, wrapAngle(st.facing - prevFacing) / Math.max(dt, 1e-4), 10, dt);
@@ -300,6 +308,21 @@ export function createCharacter(team = 'blue') {
           st.inF.v -= 1.2; // the body is thrown into the burst; arms and head lag
           st.trailFor = 0.05;
           if (grounded) dust.emit(position, 6, 2.2, 0.45, 0.15);
+        } else if (e === 'wallRunStart' && wallRun) {
+          // Feet hit the wall: drop any take-off clip and run.
+          st.clip = null;
+          st.flip = -1;
+          st.land = null;
+          st.wallHold = null;
+          st.wallRunSide = wallRun.side;
+          st.wallRunPhase = 0;
+          st.facing += wrapAngle(Math.atan2(-wallRun.dir.x, -wallRun.dir.z) - st.facing) * 0.6;
+          dust.emit(tmpDust.copy(position).addScaledVector(wallRun.normal, -0.4).setY(position.y + 0.3), 6, 1.3, 0.4, 0.2);
+        } else if (e === 'wallRunJump') {
+          // Spring off the wall: a ninja leap out over the street.
+          st.lunge = 1;
+          st.inU.v -= 0.5;
+          if (wallNormal) dust.emit(tmpDust.copy(position).addScaledVector(wallNormal, -0.4).setY(position.y + 0.3), 5, 1.2, 0.35, 0.2);
         } else if (e === 'wallJump' && st.clip && st.clip.keys === WALL_KICK_CLIP && launch) {
           // The kick fired: turn toward where the impulse actually sends the body.
           st.clip.launchYaw = Math.atan2(-launch.x, -launch.z);
@@ -354,6 +377,15 @@ export function createCharacter(team = 'blue') {
           dust.emit(position, 2, 0.8, 0.35, 0.25);
         }
       }
+      st.wallRunW = approach(st.wallRunW, wallRun ? 1 : 0, C.wallRunBlend, dt);
+      if (wallRun) {
+        const before = Math.floor(st.wallRunPhase / Math.PI);
+        st.wallRunPhase += (speed / C.wallRunStride) * Math.PI * 2 * dt;
+        // A footfall on the wall every half cycle: a puff of dust off it.
+        if (Math.floor(st.wallRunPhase / Math.PI) !== before) {
+          dust.emit(tmpDust.copy(position).addScaledVector(wallRun.normal, -0.4).setY(position.y + 0.15), 2, 0.7, 0.3, 0.2);
+        }
+      }
       if (climbing) st.climbPhase += (Math.max(0, velocity.y) / C.climbCycleLength) * Math.PI * 2 * dt;
 
       // Base pose.
@@ -378,6 +410,12 @@ export function createCharacter(team = 'blue') {
         blendInto(air, climbPose(st.climbPhase), st.climbW);
       }
       blendInto(pose, air, st.airW);
+      if (st.wallRunW > 0.001) {
+        let wr = wallRunPose(st.wallRunPhase);
+        if (st.wallRunSide < 0) wr = mirrorPose(wr);
+        scalePose(pose, 1 - st.wallRunW);
+        blendInto(pose, wr, st.wallRunW);
+      }
 
       // Body language: lower body follows movement, upper body keeps the aim.
       const yawW = st.moveW * groundW;
@@ -482,7 +520,7 @@ export function createCharacter(team = 'blue') {
       // touch it (and the head glances at it), so the player reads that a
       // kick is available.
       let reachTarget = 0;
-      if (nearWall && !grounded && !climbing && C.wallReach > 0) {
+      if (nearWall && !grounded && !climbing && !wallRun && C.wallReach > 0) {
         const n = nearWall.normal;
         const sideDot = Math.cos(st.facing) * n.x - Math.sin(st.facing) * n.z; // >0: wall on the left
         st.wallSide = sideDot > 0 ? -1 : 1;
@@ -516,6 +554,9 @@ export function createCharacter(team = 'blue') {
       smoothed.height += (pose.height - smoothed.height) * (1 - Math.exp(-C.jointSmoothing.hips * dt));
       J.hips.position.y = hipsBaseY + smoothed.height;
 
+      // Wall run: roll the whole body away from the wall around the hips.
+      if (st.wallRunW > 0.001) J.hips.rotation.z += st.wallRunSide * C.wallRunTilt * st.wallRunW;
+
       // Flips rotate the whole body around the hips.
       if (st.flip >= 0) {
         st.flip += dt / st.flipDuration;
@@ -536,6 +577,7 @@ export function createCharacter(team = 'blue') {
       blendShape(hs0, HAND_SHAPES.open, st.airW);
       lerpShape(hs0, HAND_SHAPES.tuck, tuckW * st.airW);
       lerpShape(hs0, HAND_SHAPES.grip, st.climbW);
+      lerpShape(hs0, HAND_SHAPES.open, st.wallRunW * 0.7);
       if (landW > 0) lerpShape(hs0, HAND_SHAPES.open, landW); // hand slapped on the ground
       else if (landW < 0) lerpShape(hs0, HAND_SHAPES.relaxed, -landW * 0.5);
       lerpShape(hs0, HAND_SHAPES.open, clipW);

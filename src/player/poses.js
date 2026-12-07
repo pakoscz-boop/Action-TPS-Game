@@ -75,6 +75,48 @@ export function sprintPose(phase, sprint) {
   return p;
 }
 
+// Wall run (Mirror's Edge style), drawn for a wall on the RIGHT; mirror it
+// for a wall on the left. The whole body is also rolled away from the wall
+// at the hips by the animator, so the feet strike the wall while the head
+// stays out over the street. Legs run a long, high-kneed stride; the arm on
+// the wall side trails low and out, fingertips toward the wall; the outer
+// arm pumps across the body for balance.
+export function wallRunPose(phase) {
+  const p = emptyPose();
+  const s = Math.sin(phase);
+  const c = Math.cos(phase);
+  p['legL.hip'][0] = 0.45 + s * 0.95;
+  p['legR.hip'][0] = 0.45 - s * 0.95;
+  p['legL.knee'][0] = -(0.45 + 1.7 * Math.max(0, c));
+  p['legR.knee'][0] = -(0.45 + 1.7 * Math.max(0, -c));
+  p['legL.ankle'][0] = -0.35 * Math.max(0, -s) + 0.25 * Math.max(0, c);
+  p['legR.ankle'][0] = -0.35 * Math.max(0, s) + 0.25 * Math.max(0, -c);
+  // Legs splay a little toward the wall so the soles land flat on it.
+  p['legL.hip'][2] = 0.1;
+  p['legR.hip'][2] = 0.24;
+  // Wall-side (right) arm: low, back and out toward the wall, hand open.
+  p['armR.shoulder'] = [-0.4 + 0.08 * s, -0.1, 0.42];
+  p['armR.elbow'][0] = 0.45;
+  p['armR.wrist'] = [-0.2, 0, -0.35];
+  // Outer (left) arm pumps forward and across with the stride.
+  p['armL.shoulder'] = [0.45 + 0.75 * s, 0.25, -0.2 - 0.1 * Math.max(0, s)];
+  p['armL.elbow'][0] = 1.15 - 0.35 * s;
+  p['armL.wrist'][0] = -0.1;
+  // Torso: forward lean, chest turned slightly toward the run, head level
+  // and looking ahead (the neck takes back part of the hip roll).
+  p.hips[0] = -0.08;
+  p.hips[1] = -s * 0.12;
+  p.spine[0] = -0.38;
+  p.spine[2] = 0.06;
+  p.chest[1] = s * 0.1 + 0.08;
+  p.neck[0] = 0.32;
+  p.neck[2] = -0.22;
+  p.head[0] = 0.12;
+  p.head[2] = -0.1;
+  p.height = -0.04 + 0.04 * Math.abs(s);
+  return p;
+}
+
 // Airborne poses. Moving jumps use a ninja leap (torso forward, arms swept
 // back, lead knee up, trail leg stretched behind); standing jumps tuck both
 // knees. Both open into a balanced falling pose that reaches for the ground.

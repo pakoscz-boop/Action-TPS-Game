@@ -43,6 +43,10 @@ export class MovementController {
     this.dashCooldown = 0;
     this.airDashes = config.dash.airDashes;
     this.dashDir = new THREE.Vector3(0, 0, -1);
+    // Wall run state: null, or { normal, dir, side, t, plane, entrySpeed }.
+    this.wallRun = null;
+    this.ranPlanes = new Set(); // walls run since the last landing
+    this.wallRunRearm = false; // after a run, jump must be let go before the next one
     this.ray = new THREE.Raycaster();
     this.down = new THREE.Vector3(0, -1, 0);
   }
@@ -67,6 +71,9 @@ export class MovementController {
     this.dashTime = 0;
     this.dashCooldown = 0;
     this.airDashes = this.config.dash.airDashes;
+    this.wallRun = null;
+    this.ranPlanes.clear();
+    this.wallRunRearm = false;
   }
 
   get dashing() {
@@ -130,6 +137,8 @@ export class MovementController {
       this.traverseStep(dt);
       return;
     }
+    if (!input.jumpHeld) this.wallRunRearm = false;
+    if (input.dashPressed && this.wallRun) this.endWallRun('drop');
     if (input.dashPressed) this.tryDash(input);
 
     if (this.dashTime > 0) {
@@ -154,6 +163,12 @@ export class MovementController {
       if (this.kickTimer <= 0) this.performKick();
       else this.velocity.set(0, 0, 0);
       this.integrate(dt);
+      return;
+    }
+
+    // Wall run in progress.
+    if (this.wallRun) {
+      this.wallRunStep(dt, input);
       return;
     }
 
@@ -197,6 +212,12 @@ export class MovementController {
         if (kickWall && this.kickBuffer > 0 && this.kickCooldown <= 0) {
           this.beginKick(kickWall);
           this.integrate(dt);
+          return;
+        }
+        // Wall run: jump held from before the contact, moving along the wall.
+        if (input.jumpHeld && this.kickBuffer <= 0 && this.tryWallRun()) {
+          this.integrate(dt);
+          this.hugWall();
           return;
         }
       }
@@ -394,6 +415,146 @@ export class MovementController {
       best = this.recentWall; // just drifted out of range: still counts
     }
     return best;
+  }
+
+  // ------------------------------------------------------------ wall run
+  // The wall face beside the body that a run can use: an axis-aligned side
+  // of a box, within reach, rising well above the feet. With `normal`, only
+  // a face of that orientation counts (to follow one wall across the boxes
+  // it is built from). Returns { collider, normal, face, plane, top } or null.
+  findRunWall(normal = null) {
+    const C = this.config;
+    const R = C.wallRun;
+    const p = this.position;
+    const range = C.body.radius + R.detectDistance;
+    let best = null;
+    let bestDist = Infinity;
+    for (const collider of this.arena.colliders) {
+      if (collider.kind === 'floor') continue;
+      const { box } = collider;
+      if (box.max.y < p.y + R.minWallAbove || box.min.y > p.y + 0.5) continue;
+      const cx = THREE.MathUtils.clamp(p.x, box.min.x, box.max.x);
+      const cz = THREE.MathUtils.clamp(p.z, box.min.z, box.max.z);
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > range || d < 1e-6 || d >= bestDist) continue;
+      // Only flat faces: the body must be beside the face, not past its
+      // edge (corners and faces hidden behind a neighbouring box don't count).
+      let nx = 0;
+      let nz = 0;
+      if (dz === 0 && dx !== 0) nx = Math.sign(dx);
+      else if (dx === 0 && dz !== 0) nz = Math.sign(dz);
+      else continue;
+      if (normal && nx * normal.x + nz * normal.z < 0.99) continue;
+      const face = nx > 0 ? box.max.x : nx < 0 ? box.min.x : nz > 0 ? box.max.z : box.min.z;
+      bestDist = d;
+      best = { collider, normal: new THREE.Vector3(nx, 0, nz), face, plane: `${nx},${nz},${face.toFixed(2)}`, top: box.max.y };
+    }
+    return best;
+  }
+
+  // Start a wall run if a wall is beside the body and the motion runs along it.
+  tryWallRun() {
+    const R = this.config.wallRun;
+    if (!R.enabled || this.wallRunRearm || this.velocity.y < -R.maxFallSpeed) return false;
+    const wall = this.findRunWall();
+    if (!wall || (R.sameWallOncePerAir && this.ranPlanes.has(wall.plane))) return false;
+    const n = wall.normal;
+    const hx = this.velocity.x;
+    const hz = this.velocity.z;
+    const into = hx * n.x + hz * n.z;
+    if (into > 0.5) return false; // moving away from it
+    const ax = hx - n.x * into;
+    const az = hz - n.z * into;
+    const along = Math.hypot(ax, az);
+    const total = Math.hypot(hx, hz);
+    if (along < R.minSpeed || along < total * Math.cos(THREE.MathUtils.degToRad(R.maxApproachAngle))) return false;
+    const dir = new THREE.Vector3(ax / along, 0, az / along);
+    this.wallRun = {
+      normal: n.clone(),
+      dir,
+      // +1: wall on the runner's right, -1: on the left.
+      side: Math.sign(dir.z * n.x - dir.x * n.z) || 1,
+      t: 0,
+      plane: wall.plane,
+      face: wall.face,
+      entrySpeed: along,
+    };
+    this.ranPlanes.add(wall.plane);
+    this.velocity.set(dir.x * along, Math.max(this.velocity.y, R.startUpSpeed), dir.z * along);
+    this.wallNormal.copy(n);
+    this.kickAirControl = 0;
+    this.airDashes = this.config.dash.airDashes; // touching a wall restores the air dash
+    this.events.push('wallRunStart');
+    return true;
+  }
+
+  // Keep the body at a fixed gap from the wall plane.
+  hugWall() {
+    const W = this.wallRun;
+    if (!W) return;
+    const gap = this.config.body.radius + this.config.wallRun.wallGap;
+    if (W.normal.x !== 0) this.position.x = W.face + W.normal.x * gap;
+    else this.position.z = W.face + W.normal.z * gap;
+  }
+
+  wallRunStep(dt, input) {
+    const R = this.config.wallRun;
+    const W = this.wallRun;
+    W.t += dt;
+    if (!input.jumpHeld) return this.leapOffWall(dt);
+    if (input.wish.dot(W.normal) > R.pullAway || W.t >= R.maxDuration) return this.endWallRun('drop', dt);
+    const wall = this.findRunWall(W.normal);
+    if (!wall || Math.abs(wall.face - W.face) > 0.05) {
+      // Ran off the end of the wall (or onto a different one): fall, keeping speed.
+      return this.endWallRun('off', dt);
+    }
+    // Speed along the wall: slow entries build up, fast ones bleed off slowly.
+    let along = this.velocity.x * W.dir.x + this.velocity.z * W.dir.z;
+    const rate = along < R.speed ? R.speedAccel : R.speedDecay;
+    along += (R.speed - along) * (1 - Math.exp(-rate * dt));
+    // Low gravity, back to full over the last stretch: the Mirror's Edge arc.
+    const left = R.maxDuration - W.t;
+    const g = THREE.MathUtils.lerp(1, R.gravityScale, THREE.MathUtils.clamp(left / R.gravityRampTime, 0, 1));
+    this.velocity.set(W.dir.x * along, this.velocity.y - this.config.air.gravity * g * dt, W.dir.z * along);
+    const before = this.position.clone();
+    this.integrate(dt);
+    this.hugWall();
+    if (this.grounded) return this.endWallRun('land');
+    // Something in the way ahead: stop the run.
+    const moved = (this.position.x - before.x) * W.dir.x + (this.position.z - before.z) * W.dir.z;
+    if (moved < along * dt * 0.3) this.endWallRun('blocked');
+  }
+
+  // Release jump: spring off the wall, up and away, keeping the run speed.
+  leapOffWall(dt) {
+    const R = this.config.wallRun;
+    const W = this.wallRun;
+    const along = Math.max(0, this.velocity.x * W.dir.x + this.velocity.z * W.dir.z) * R.jumpCarry;
+    this.velocity.set(W.dir.x * along + W.normal.x * R.jumpOut, R.jumpUp, W.dir.z * along + W.normal.z * R.jumpOut);
+    this.launch.set(this.velocity.x, 0, this.velocity.z).normalize();
+    this.kickAirControl = this.config.wallJump.airControlTime;
+    this.wallNormal.copy(W.normal);
+    this.wallRun = null;
+    this.kickCooldown = this.config.wallJump.cooldown;
+    this.events.push('wallRunJump');
+    this.integrate(dt);
+  }
+
+  endWallRun(reason, dt = 0) {
+    const R = this.config.wallRun;
+    const W = this.wallRun;
+    if (!W) return;
+    this.wallRun = null;
+    this.wallRunRearm = true;
+    if (reason === 'drop') {
+      this.velocity.x += W.normal.x * R.dropPush;
+      this.velocity.z += W.normal.z * R.dropPush;
+    }
+    this.wallRunEndReason = reason;
+    this.events.push('wallRunEnd');
+    if (dt > 0) this.integrate(dt);
   }
 
   // ------------------------------------------------------------ vault / mantle
@@ -599,6 +760,7 @@ export class MovementController {
       this.climbing = false;
       this.climbTime = 0;
       this.lastWall = null;
+      this.ranPlanes.clear();
     }
 
     // Jump pads.

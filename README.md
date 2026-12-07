@@ -146,6 +146,23 @@ tuning value is in `src/movement/movementConfig.js`.
   go wall to wall. Right after a kick, air steering is stronger
   (`airControl`) and holding back toward the wall can't cancel the launch.
   All values are in the `wallJump` section of `movementConfig.js`.
+- **Wall run (Mirror's Edge style):** run at a wall at an angle, jump, and
+  keep Space held as you reach it. If you are moving along the wall at
+  `minSpeed` or more (and not more head-on than `maxApproachAngle`), you run
+  along it: a step up the wall (`startUpSpeed`), then a rising and sinking
+  arc under reduced gravity (`gravityScale`) for up to `maxDuration`, with
+  speed settling toward `speed`. Release Space to leap off up and away from
+  the wall, keeping your run speed (`jumpUp`, `jumpOut`, `jumpCarry`). Push
+  away from the wall or dash to drop off; running past the wall's end drops
+  you with your speed. You can leap from one wall to a wall run on the
+  opposite one (hold Space again in the air before you reach it), but the
+  same wall only once until you land. A press right at the wall is still a
+  wall kick: the run needs Space held from before the contact. The body
+  rolls about 23° off the wall so the feet run on it, the near arm trails
+  toward the wall, the outer arm pumps, and the camera tilts slightly away
+  from the wall. Values are in the `wallRun` section of `movementConfig.js`
+  (animation: `wallRunPose` in `poses.js`, `wallRun*` in `CHARACTER_CONFIG`;
+  camera tilt: `wallRunRoll`).
 
 ## Player and camera
 
@@ -252,19 +269,19 @@ the lowest render scale below the target.
 | Mouse | Look |
 | W A S D | Move |
 | Shift | Sprint / fast fly |
-| Space | Jump, or wall jump in the air against a wall (fly up in free fly) |
+| Space | Jump; in the air against a wall, press to wall kick or hold (from before contact) to wall run, release to leap off (fly up in free fly) |
 | Q / double-tap W A S D | Dash (once in the air) |
 | V / hold Left Alt | Free look: the mouse orbits the camera 360° around the character while you keep moving in the old direction; scroll to zoom |
 | T | Slow motion (quarter speed) on/off, for watching animations |
 | C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
-| Touch (phones/tablets) | Left thumb: move stick (edge = sprint, light = walk); right thumb: drag to look; JUMP (also vault, mantle, wall kick), DASH; top right: free look, restart, map. Add `?touch` to the URL to force it on. |
+| Touch (phones/tablets) | Left thumb: move stick (edge = sprint, light = walk); right thumb: drag to look; JUMP (also vault, mantle, wall kick; hold for wall run), DASH; top right: free look, restart, map. Add `?touch` to the URL to force it on. |
 | 1 – 9 | Teleport to checkpoints (street: start, finish, sections; arena: spawns, center) |
 | M | Switch map |
 | Esc | Release mouse |
 
-Slides and horizontal wall runs are next, following the movement plan.
+Slides are next, following the movement plan.
 
 ## Code layout
 
