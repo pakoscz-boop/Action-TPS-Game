@@ -240,6 +240,7 @@ Camera values live in `CAMERA_CONFIG`.
 | C | Walk (hold); fly down in free fly |
 | F | Switch between the player and free fly |
 | O | Overview orbit |
+| Touch (phones/tablets) | Left thumb: move stick (edge = sprint, light = walk); right thumb: drag to look; JUMP (also vault, mantle, wall kick), DASH; top right: free look, restart, map. Add `?touch` to the URL to force it on. |
 | 1 – 9 | Teleport to checkpoints (street: start, finish, sections; arena: spawns, center) |
 | M | Switch map |
 | Esc | Release mouse |

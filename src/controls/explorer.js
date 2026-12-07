@@ -63,15 +63,9 @@ export class Explorer {
     document.addEventListener('mousemove', (e) => {
       if (!this.locked || this.mode === 'overview') return;
       if (this.dragLook && !this.dragging) return;
+      if (this.touch) return; // touch look comes from TouchControls
       const s = EXPLORER_CONFIG.lookSensitivity;
-      if (this.freeLook) {
-        this.orbit.yaw -= e.movementX * s;
-        this.orbit.pitch = THREE.MathUtils.clamp(this.orbit.pitch - e.movementY * s, -1.45, 1.3);
-        return;
-      }
-      this.yaw -= e.movementX * s;
-      this.pitch -= e.movementY * s;
-      this.pitch = THREE.MathUtils.clamp(this.pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+      this.look(e.movementX * s, e.movementY * s);
     });
     dom.addEventListener(
       'wheel',
@@ -88,8 +82,30 @@ export class Explorer {
     addEventListener('blur', () => this.keys.clear());
   }
 
+  // Turn the view by (dx, dy) radians: aim, or the orbit in free look.
+  look(dx, dy) {
+    if (!this.locked || this.mode === 'overview') return;
+    if (this.freeLook) {
+      this.orbit.yaw -= dx;
+      this.orbit.pitch = THREE.MathUtils.clamp(this.orbit.pitch - dy, -1.45, 1.3);
+      return;
+    }
+    this.yaw -= dx;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
+  }
+
   start() {
     if (this.locked) return;
+    if (this.touch) {
+      // Phones: no pointer lock; go fullscreen in landscape where allowed.
+      const el = document.documentElement;
+      try {
+        const fs = el.requestFullscreen?.({ navigationUI: 'hide' });
+        fs?.then?.(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+      } catch {}
+      this.setActive(true);
+      return;
+    }
     try {
       const req = this.dom.requestPointerLock();
       if (req && req.catch) req.catch(() => this.startDragLook());
@@ -212,8 +228,12 @@ export class Explorer {
 
   wishDir() {
     const k = this.keys;
-    const f = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-    const r = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    let f = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
+    let r = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    if (this.touch && this.touch.move.mag > 0) {
+      f = this.touch.move.y;
+      r = this.touch.move.x;
+    }
     const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const right = new THREE.Vector3(-forward.z, 0, forward.x);
     return forward.multiplyScalar(f).addScaledVector(right, r).normalize();
@@ -261,9 +281,9 @@ export class Explorer {
   stepWalk(dt) {
     this.movement.step(dt, {
       wish: this.wishDir(),
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      walk: this.keys.has('KeyC'),
-      jumpHeld: this.keys.has('Space'),
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!this.touch?.sprint,
+      walk: this.keys.has('KeyC') || !!this.touch?.walk,
+      jumpHeld: this.keys.has('Space') || !!this.touch?.jumpHeld,
       jumpPressed: this.jumpQueued,
       dashPressed: this.dashQueued,
       facing: new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)),

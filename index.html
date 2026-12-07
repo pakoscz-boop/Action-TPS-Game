@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Arena Map Viewer</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -18,8 +20,16 @@
     <div id="overlay">
       <div class="panel">
         <h1 id="overlay-title"></h1>
-        <p class="sub">Click anywhere to play. If the mouse does not lock, hold a mouse button and drag to look.</p>
-        <table>
+        <p class="sub key-help">Click anywhere to play. If the mouse does not lock, hold a mouse button and drag to look.</p>
+        <p class="sub touch-help">Tap to play. Best in landscape.</p>
+        <table class="touch-help">
+          <tr><td>Left thumb</td><td>Move stick (push to the edge to sprint)</td></tr>
+          <tr><td>Right thumb</td><td>Drag to look</td></tr>
+          <tr><td>JUMP</td><td>Jump, vault / mantle by an obstacle, wall kick in the air</td></tr>
+          <tr><td>DASH</td><td>Dash (once in the air)</td></tr>
+          <tr><td>👁 ⟲ MAP</td><td>Free look, restart, switch map</td></tr>
+        </table>
+        <table class="key-help">
           <tr><td>Mouse</td><td>Look</td></tr>
           <tr><td>W A S D</td><td>Move</td></tr>
           <tr><td>Shift</td><td>Sprint / fast fly</td></tr>

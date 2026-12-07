@@ -27,3 +27,27 @@ body.locked #overlay { display: none; }
 .swatch.blue { background: #3d7bff; }
 .swatch.red { background: #ff4141; }
 body.freelook #crosshair { display: none; }
+
+/* Touch controls (phones and tablets). */
+.touch-help { display: none; }
+body.touch .touch-help { display: table; }
+body.touch p.touch-help { display: block; }
+body.touch .key-help, body.touch .legend { display: none; }
+body.touch #hud { font-size: 11px; padding: 6px 10px; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+body.touch, body.touch canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#touch { display: none; }
+body.touch.locked #touch { display: block; }
+#touch .t-zone { position: fixed; top: 0; bottom: 0; touch-action: none; }
+#touch .t-left { left: 0; width: 45%; }
+#touch .t-right { right: 0; width: 55%; }
+#touch .t-stick { position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(14,19,28,.25); pointer-events: none; opacity: 0; transition: opacity .1s; }
+#touch .t-stick.active { opacity: 1; }
+#touch .t-stick.sprint { border-color: var(--accent); }
+#touch .t-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.55); }
+#touch .t-btn, #touch .t-small { position: fixed; border: 2px solid rgba(255,255,255,.45); background: rgba(14,19,28,.45); color: #fff; font: 700 13px/1 system-ui, sans-serif; letter-spacing: .05em; border-radius: 50%; touch-action: none; -webkit-tap-highlight-color: transparent; }
+#touch .down { background: rgba(34,227,255,.45); border-color: var(--accent); }
+#touch .t-jump { width: 96px; height: 96px; right: max(24px, env(safe-area-inset-right)); bottom: max(28px, env(safe-area-inset-bottom)); }
+#touch .t-dash { width: 70px; height: 70px; right: calc(max(24px, env(safe-area-inset-right)) + 112px); bottom: max(40px, env(safe-area-inset-bottom)); }
+#touch .t-top { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); display: flex; gap: 8px; }
+#touch .t-small { position: static; width: 44px; height: 44px; font-size: 12px; }
+#touch .t-small.on { border-color: var(--accent); color: var(--accent); }

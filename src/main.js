@@ -3,6 +3,7 @@ import { arenaLayout } from './map/arenaLayout.js';
 import { streetLayout } from './map/streetLayout.js';
 import { buildArena } from './map/buildArena.js';
 import { Explorer } from './controls/explorer.js';
+import { TouchControls, isTouchDevice } from './controls/touchControls.js';
 import { createCharacter } from './player/character.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ThirdPersonCamera, CAMERA_CONFIG } from './player/thirdPersonCamera.js';
@@ -70,6 +71,7 @@ document.getElementById('overlay').addEventListener('click', () => explorer.star
 const explorer = new Explorer(camera, renderer.domElement, arena, () => {
   document.body.classList.toggle('locked', explorer.locked);
 });
+if (isTouchDevice() || new URLSearchParams(location.search).has('touch')) explorer.touch = new TouchControls(explorer);
 
 const character = createCharacter('blue');
 scene.add(character.object);
